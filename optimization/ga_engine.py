@@ -1,6 +1,6 @@
 """
 The genetic algorithm, shared by NEURON, Brian2 and Jaxley. Each engine only has to answer one question:
-"here are 64 brains, how bad are they?"
+"here are 48 brains, how bad are they?"
 
 One noise seed for all candidates and generations. GD cannot live with that (a single seed gives it one lucky or unlucky
 landscape), but a population can: 64 candidates per generation average out the luck that a single gradient has to swallow.
@@ -19,7 +19,7 @@ LOW, HIGH = FREE_BOUNDS[:, 0].astype(float), FREE_BOUNDS[:, 1].astype(float)
 SPAN = HIGH - LOW
 N_FREE = len(SPAN)
 
-INIT_SIGMA = 0.15                    # all sigmas are fractions of a conductance's allowed range
+INIT_SIGMA = 0.20                    # all sigmas are fractions of a conductance's allowed range
 ELITE = 0.15                         # survive unchanged
 POLISH, POLISH_SIGMA, POLISH_P = 0.20, 0.03, 0.60          # small steps around the elite
 TOURNAMENT = 3
@@ -28,7 +28,7 @@ MUTATION_P = 0.50
 MUTATION_SIGMA = {'normal': 0.12, 'stagnating': 0.18, 'stuck': 0.24}
 STAGNATING_AFTER, STUCK_AFTER = 4, 8 # generations without a new best
 RESET_FRACTION = 0.15                # when stuck, this share of the population starts over at random
-PATIENCE, MIN_GENERATIONS = 25, 40   # long runs only: stop if 25 generations bring less than 1%
+PATIENCE, MIN_GENERATIONS = 12, 24   # stop if 12 generations bring less than 1% (checked from gen 24)
 
 
 def mood(stagnation):
@@ -78,8 +78,8 @@ def next_population(pop, losses, best_ever, stagnation, rng):
 
 
 def add_common_arguments(parser, engine):
-    parser.add_argument('--generations', type=int, default=30, help='default: 30')
-    parser.add_argument('--pop-size', type=int, default=64, help='default: 64')
+    parser.add_argument('--generations', type=int, default=24, help='default: 24')
+    parser.add_argument('--pop-size', type=int, default=48, help='default: 48')
     parser.add_argument('--seed', type=int, default=DEFAULT_SEED, help=f'noise seed of every simulation, and of the GA itself (default: {DEFAULT_SEED})')
     parser.add_argument('--output', help=f'results folder (default: results/ga_{engine}_seed<seed>)')
     parser.add_argument('--resume', action='store_true', help='continue the run in the results folder')
