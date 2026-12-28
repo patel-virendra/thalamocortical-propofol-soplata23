@@ -2,7 +2,7 @@
 cells.py — Brian2 NeuronGroup Builders
 =======================================
 Defines one factory function per cell type.  Each function returns a
-Brian2 NeuronGroup together with its associated PoissonGroup background
+Brian2 NeuronGroup together with its associated Poisson background
 drive and the synapse that couples them.
 
 Cell types
@@ -20,7 +20,7 @@ needs to be edited for condition sweeps.
 import numpy as np
 import brian2 as b2
 import config
-from utils import get_independent_draws
+from utils import get_independent_draws, poisson_events
 
 # =============================================================================
 # HELPER
@@ -30,11 +30,15 @@ def _make_poisson_drive(target_group, n_cells, baseline_rate, gext, tau, Eext,
                         var_name):
     """
     Create an independent per-cell Poisson background drive that mimics
-    the NEURON NetStim → ExpSyn pattern.
+    the NEURON VecStim → ExpSyn pattern.
 
-    Returns (PoissonGroup, Synapses) — both must be added to the Network.
+    Returns (SpikeGeneratorGroup, Synapses) — both must be added to the Network.
     """
-    stim = b2.PoissonGroup(n_cells, rates=baseline_rate)
+    # Events drawn in advance: every seed has its own noise, and NEURON and Jaxley get the same one
+    population = {'gPoisson_PYdr': 1, 'gPoisson_TC': 2, 'gPoisson_RE': 3}[var_name]
+    cells, times = poisson_events(n_cells, population, float(baseline_rate / b2.Hz), float(config.duration / b2.ms),
+                                  config.randSeed, float(config.time_step / b2.ms))
+    stim = b2.SpikeGeneratorGroup(n_cells, cells, times * b2.ms)
     syn = b2.Synapses(
         stim, target_group,
         on_pre=f'{var_name} += {gext!r}'
@@ -196,7 +200,7 @@ def make_PY_group(params):
 
     group = b2.NeuronGroup(
         N, eqs_PY,
-        method='euler',
+        method='rk2',
         threshold='v_soma > -25*mV and not_refractory',
         reset='',
         refractory='v_soma > -25*mV',
@@ -260,7 +264,7 @@ def make_PY_group(params):
     # IKNa Concentration
     draws_ikna = get_independent_draws(gids, type_id=6, global_seed=config.randSeed, num_draws=2)
     # draws_ikna[0] was for hNa_local in the old architecture, which we no longer need.
-    group.concNa = (12.0 + 3.0 * draws_ikna[1]) * b2.mM
+    group.concNa = (12.0 + 3.0 * draws_ikna[0]) * b2.mM
 
     # --- Poisson background drive ---
     poisson_stim, poisson_syn = _make_poisson_drive(
@@ -314,7 +318,7 @@ def make_IN_group(params):
 
     group = b2.NeuronGroup(
         N, eqs_IN,
-        method='euler',
+        method='rk2',
         threshold='v > -25*mV and not_refractory',
         reset='',
         refractory='v > -25*mV',
@@ -543,7 +547,7 @@ def make_RE_group(params):
 
     group = b2.NeuronGroup(
         N, eqs_RE,
-        method='euler',
+        method='rk2',
         threshold='v > -25*mV and not_refractory',
         reset='',
         refractory='v > -25*mV',

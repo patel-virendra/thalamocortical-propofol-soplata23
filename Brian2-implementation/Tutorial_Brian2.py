@@ -199,8 +199,24 @@ def get_independent_draws(ids, type_id, global_seed, num_draws=1, dist='uniform'
         results[:, idx] = draws
     return results
 
+def poisson_events(n_cells, population, rate_hz, duration_ms, seed, dt):
+    """Poisson input of one population, the same events as in NEURON and Jaxley for the same seed.
+    population: 1 PY, 2 TC, 3 RE. Returns cell indices and times (ms)."""
+    cells, times = [], []
+    for c in range(n_cells):
+        rng = np.random.Generator(np.random.Philox(np.random.SeedSequence((c, population, int(seed)))))
+        t = np.cumsum(rng.exponential(1000.0 / rate_hz, size=int(rate_hz * duration_ms / 1000.0 * 1.5) + 100))
+        steps = np.unique((t[t < duration_ms] / dt).astype(np.int64))
+        cells.append(np.full(len(steps), c))
+        times.append(steps * dt)
+    return np.concatenate(cells), np.concatenate(times)
+
 def _make_poisson_drive(target_group, n_cells, baseline_rate, gext, tau, Eext, var_name):
-    stim = b2.PoissonGroup(n_cells, rates=baseline_rate)
+    # Events drawn in advance: every seed has its own noise, and NEURON and Jaxley get the same one
+    population = {'gPoisson_PYdr': 1, 'gPoisson_TC': 2, 'gPoisson_RE': 3}[var_name]
+    cells, times = poisson_events(n_cells, population, float(baseline_rate / b2.Hz), float(config.duration / b2.ms),
+                                  config.randSeed, float(b2.defaultclock.dt / b2.ms))
+    stim = b2.SpikeGeneratorGroup(n_cells, cells, times * b2.ms)
     syn = b2.Synapses(stim, target_group, on_pre=f'{var_name} += {gext!r}')
     syn.connect(j='i')
     return stim, syn
@@ -280,7 +296,7 @@ def make_PY_group(params):
     '''
 
     group = b2.NeuronGroup(
-        N, eqs_PY, method='euler',
+        N, eqs_PY, method='rk2',
         threshold='v_soma > -25*mV and not_refractory',
         reset='', refractory='v_soma > -25*mV',
         namespace={
@@ -316,7 +332,7 @@ def make_PY_group(params):
     group.gAxial = (1.75 + 0.1 * draws_axial[0]) * b2.uS
 
     draws_ikna = get_independent_draws(gids, type_id=6, global_seed=config.randSeed, num_draws=2)
-    group.concNa = (12.0 + 3.0 * draws_ikna[1]) * b2.mM
+    group.concNa = (12.0 + 3.0 * draws_ikna[0]) * b2.mM
 
     poisson_stim, poisson_syn = _make_poisson_drive(
         group, N, config.baseline_PYdr, gext_PYdr, config.tau_PYdr, config.Eext_PYdr, 'gPoisson_PYdr'
@@ -352,7 +368,7 @@ def make_IN_group(params):
     '''
 
     group = b2.NeuronGroup(
-        N, eqs_IN, method='euler',
+        N, eqs_IN, method='rk2',
         threshold='v > -25*mV and not_refractory',
         reset='', refractory='v > -25*mV',
         namespace={'Cm_IN': Cm_IN, 'gNa_IN': gNa_IN, 'ENa_IN': ENa_IN, 'gK_IN': gK_IN, 'EK_IN': EK_IN, 'gLeak_IN': gLeak_IN, 'ELeak_IN': ELeak_IN},
@@ -491,7 +507,7 @@ def make_RE_group(params):
     '''
 
     group = b2.NeuronGroup(
-        N, eqs_RE, method='euler',
+        N, eqs_RE, method='rk2',
         threshold='v > -25*mV and not_refractory',
         reset='', refractory='v > -25*mV',
         namespace={
@@ -627,7 +643,7 @@ def _make_synapse(source, target, template_name, params, random_seed_type_id, sy
         eqns = _replace_voltage_refs(_GABAA_STP_EQNS, pre_var, post_var)
         eqns = eqns.replace('iGABAA_post', f'i{synapse_name}_post')
         on_pre = 'res_GABAA = deprFactor * res_GABAA'
-    syn = b2.Synapses(source, target, model=eqns, on_pre=on_pre, delay=transmission_delay, method='euler', name=synapse_name)
+    syn = b2.Synapses(source, target, model=eqns, on_pre=on_pre, delay=config.transmission_delay, method='euler', name=synapse_name)
     return syn
 
 def _nn_connect(syn, n_pre, n_post, n_neighbors, remove_recurrent):
@@ -1026,7 +1042,7 @@ elif config.stim_type == 'desync':
 
 # 3. Assemble network and execute
 net = b2.Network(*objs)
-b2.seed(0)
+b2.seed(config.randSeed)
 
 print(f"Running Brian 2 simulation for {config.duration/b2.ms} ms on the runtime device...")
 net.run(config.duration)

@@ -3,7 +3,7 @@
 generate_ga_figures.py
 ----------------------
 Generates publication-quality, eLife-standard figures (Figure 5 & Figure 6)
-for the unified 30s single-pipeline thalamocortical propofol optimization suite
+for the unified 20 s single-pipeline thalamocortical propofol optimization suite
 (NEURON GA, Brian2 GA, Jaxley GA, or Jaxley GD).
 
 Figure 5: Optimization Methodology and Convergence
@@ -46,9 +46,14 @@ from optimization_targets import (
     PARAM_DEFAULTS,
     PARAM_BOUNDS,
     FREE_PARAMS,
-    FROZEN_PARAMS,
-    VALIDATION_FEATURES,
+    FREE_NAMES,
+    all_conductances,
 )
+from features_numpy import band_violation
+from reporting import load_run
+
+# Diagnostics only: reference ranges of the original model, not part of the loss
+C_FRACTION_RANGE, TRANSITIONS_RANGE = (0.25, 0.65), (1.0, 3.0)
 
 plt.rcParams.update({
     'font.family': 'sans-serif',
@@ -99,37 +104,35 @@ PARAM_SYMBOLS = [
 ]
 
 
-def load_all_data(opt_dir, optimizer):
-    """Loads unified pipeline artifacts for the chosen optimizer."""
-    csv_name = 'gd_log.csv' if optimizer == 'gd' else f'ga_log_{optimizer}.csv'
-    hist_name = f'history_{optimizer}.pkl'
-    arch_name = f'archive_{optimizer}.pkl'
-    json_name = f'best_{optimizer}.json'
+def load_all_data(run_folder):
+    """Reads one results folder of optimization/ (GA or GD) into the form the panels below expect."""
+    run = load_run(run_folder)
+    with open(os.path.join(run_folder, 'best.json')) as f:
+        best = json.load(f)
+    steps = run['steps']
+    df = pd.read_csv(os.path.join(run_folder, 'progress.csv'))
 
-    data = {'optimizer': optimizer}
-    data['df'] = pd.read_csv(os.path.join(opt_dir, csv_name))
-
-    with open(os.path.join(opt_dir, hist_name), 'rb') as f:
-        data['history'] = pickle.load(f)
-
-    arch_path = os.path.join(opt_dir, arch_name)
-    if os.path.exists(arch_path):
-        with open(arch_path, 'rb') as f:
-            raw_arch = pickle.load(f)
-        data['archive'] = [
-            {
-                'params': np.asarray(e['params'] if isinstance(e, dict) else e[0], dtype=float),
-                'fitness': float(e['fitness'] if isinstance(e, dict) else e[1]),
-            }
-            for e in raw_arch
-        ]
+    # Every point the run ever simulated, best first, keeping the ten best that are at least 0.3 log10 apart
+    if 'population' in steps[0]:
+        points = np.concatenate([s['population'] for s in steps])
+        losses = np.concatenate([s['candidates']['loss'] for s in steps])
     else:
-        data['archive'] = []
+        points, losses = np.array([s['params'] for s in steps]), np.array([s['loss'] for s in steps])
+    archive = []
+    for i in np.argsort(losses):
+        if np.isfinite(losses[i]) and all(np.linalg.norm(points[i] - e['params']) >= 0.3 for e in archive):
+            archive.append({'params': points[i], 'fitness': float(losses[i])})
+        if len(archive) == 10:
+            break
 
-    with open(os.path.join(opt_dir, json_name), 'r') as f:
-        data['best_json'] = json.load(f)
-
-    return data
+    breakdown = []
+    for row in best['targets']:
+        goal = row['target']
+        off = band_violation(row['value'], goal) if isinstance(goal, list) else abs(row['value'] - goal) / goal
+        breakdown.append({'key': row['name'], 'violation': off, 'status': 'PASS' if row['ok'] else 'WARN'})
+    return {'optimizer': run['config']['method'], 'df': df, 'history': steps, 'archive': archive, 'best_json': {
+        'best_params_log10': all_conductances([best['log10'][n] for n in FREE_NAMES]),
+        'best_loss': best['loss'], 'info': best['features'], 'features_breakdown': breakdown}}
 
 
 def plot_figure_5(data, fig_dir):
@@ -146,15 +149,14 @@ def plot_figure_5(data, fig_dir):
 
     opt_label = data['optimizer'].upper()
     df = data['df']
-    step_col = 'iteration' if 'iteration' in df.columns else 'generation'
-    inc_col = 'best_loss' if 'best_loss' in df.columns else 'incumbent_fitness'
-    sec_col = 'loss' if 'loss' in df.columns else 'mean_fitness'
+    is_ga = 'mean_loss' in df.columns
+    step_col, inc_col, sec_col = 'step', 'best_loss', 'mean_loss' if is_ga else 'loss'
 
     # Panel A: Unified Optimization Pipeline Schematic
     ax_a = fig.add_subplot(gs[0, 0])
     ax_a.set_axis_off()
     ax_a.text(-0.08, 1.06, 'A', transform=ax_a.transAxes, fontsize=11, fontweight='bold', va='top')
-    ax_a.set_title(f'Unified 30s Optimization ({opt_label})', fontsize=8.5, fontweight='bold', pad=4, loc='left')
+    ax_a.set_title(f'Unified 20 s Optimization ({opt_label})', fontsize=8.5, fontweight='bold', pad=4, loc='left')
 
     box_free = patches.FancyBboxPatch(
         (0.01, 0.50), 0.98, 0.46,
@@ -165,7 +167,7 @@ def plot_figure_5(data, fig_dir):
     ax_a.text(0.05, 0.87, 'Unified Single-Problem Calibration', fontsize=7.2, fontweight='bold', color=COLOR_PRIMARY)
     ax_a.text(0.05, 0.74, r'• Free (0–4): PY$\to$IN, IN$\to$PY, TC$\to$IN, TC$\to$PY, PY$\to$PY', fontsize=6.2)
     ax_a.text(0.05, 0.62, '• Frozen (5–9): Thalamic & CT @ published defaults', fontsize=6.2, color='#555555')
-    ax_a.text(0.05, 0.52, '• Horizon: 30.0s | I=(7.5–10s), C=(20.0–22.5s)', fontsize=6.2, color=COLOR_FREE, fontweight='semibold')
+    ax_a.text(0.05, 0.52, '• 20 s | I 5–8 s, C 17–20 s, switch 8–13 s', fontsize=6.2, color=COLOR_FREE, fontweight='semibold')
 
     box_loss = patches.FancyBboxPatch(
         (0.01, 0.02), 0.98, 0.40,
@@ -175,7 +177,7 @@ def plot_figure_5(data, fig_dir):
     ax_a.add_patch(box_loss)
     ax_a.text(0.05, 0.34, 'Unified Loss & Diagnostics', fontsize=7.0, fontweight='bold', color=COLOR_FREE)
     ax_a.text(0.05, 0.22, '• 8 Point Spike Rates (L1 + L2 Quad Guardrail)', fontsize=6.2)
-    ax_a.text(0.05, 0.12, '• Spectral Fast/Slow Ratios & Slow RMS (LOG)', fontsize=6.2)
+    ax_a.text(0.05, 0.12, '• Slow waves (I, C, ratio), fast wave (C), switch time', fontsize=6.2)
     ax_a.text(0.05, 0.03, '• State C Fraction & Transitions: Diagnostic Only', fontsize=6.2, color=COLOR_INFO)
 
     # Panel B: Convergence Trajectory
@@ -185,7 +187,7 @@ def plot_figure_5(data, fig_dir):
         ax_b.plot(df[step_col], df[sec_col], color=COLOR_LIGHT, lw=1.0, label='Mean / Iter Loss', zorder=2)
     ax_b.plot(df[step_col], df[inc_col], color=COLOR_PRIMARY, lw=1.8, marker='o', markersize=3, label='Incumbent Best', zorder=3)
     ax_b.set_title(f'{opt_label} Loss Convergence', fontsize=8.5, fontweight='bold')
-    ax_b.set_xlabel('Iteration' if step_col == 'iteration' else 'Generation', fontsize=7.5)
+    ax_b.set_xlabel('Generation' if is_ga else 'Iteration', fontsize=7.5)
     ax_b.set_ylabel('Total Loss', fontsize=7.5)
     ax_b.legend(frameon=True, facecolor='white', edgecolor='none', fontsize=6.2, loc='upper right')
     ax_b.grid(True, linestyle=':', alpha=0.5)
@@ -194,8 +196,8 @@ def plot_figure_5(data, fig_dir):
     ax_c = fig.add_subplot(gs[1, 0])
     ax_c.text(-0.16, 1.08, 'C', transform=ax_c.transAxes, fontsize=11, fontweight='bold', va='top')
     hist = data['history']
-    steps = [h.get('generation', h.get('step', idx + 1)) for idx, h in enumerate(hist)]
-    stags = [int(h.get('stagnant_counter', 0)) for h in hist]
+    steps = [h.get('step', idx + 1) for idx, h in enumerate(hist)]
+    stags = [int(h.get('stagnation', 0)) for h in hist]
     ax_c.plot(steps, stags, color=COLOR_WARN, lw=1.5, drawstyle='steps-mid', label='Stagnation Counter')
     ax_c.axhline(4, color='#888888', ls='--', lw=0.8, label='Mild Boost (stag=4)')
     ax_c.axhline(8, color='#444444', ls=':', lw=0.8, label='Severe Boost (stag=8)')
@@ -259,15 +261,14 @@ def plot_figure_5(data, fig_dir):
         ax_e.set_yticklabels(names, fontsize=6.6)
         ax_e.set_xlabel('Feature Violation ($v_k$)', fontsize=7.5)
     best_loss_val = float(data['best_json'].get('best_fitness', data['best_json'].get('best_loss', np.nan)))
-    max_v_val = float(data['best_json'].get('max_v', np.nan))
     ax_e.set_title(
-        f'{opt_label} Final Feature Violations (Total Loss = {best_loss_val:.4f}, max_v = {max_v_val:.4f})',
+        f'{opt_label} Final Feature Violations (Total Loss = {best_loss_val:.2f})',
         fontsize=8.5, fontweight='bold', pad=4,
     )
     ax_e.grid(True, axis='x', linestyle=':', alpha=0.5)
 
-    pdf_path = os.path.join(fig_dir, 'figure5_ga_convergence.pdf')
-    png_path = os.path.join(fig_dir, 'figure5_ga_convergence.png')
+    pdf_path = os.path.join(fig_dir, f"figure5_ga_convergence_{data['optimizer']}.pdf")
+    png_path = os.path.join(fig_dir, f"figure5_ga_convergence_{data['optimizer']}.png")
     plt.savefig(pdf_path)
     plt.savefig(png_path)
     plt.close()
@@ -368,8 +369,8 @@ def plot_figure_6(data, fig_dir):
             info_map[rec['key']] = rec.get('obtained', np.nan)
 
     diag_specs = [
-        ('state_C_fraction', 'C-State Fraction', VALIDATION_FEATURES['state_C_fraction']['band']),
-        ('n_transitions', 'State Transitions', VALIDATION_FEATURES['n_transitions']['band']),
+        ('state_C_fraction', 'C-State Fraction', C_FRACTION_RANGE),
+        ('n_transitions', 'State Transitions', TRANSITIONS_RANGE),
     ]
     y_d = np.arange(len(diag_specs))[::-1]
     for idx_d, (key, label, band) in enumerate(diag_specs):
@@ -388,8 +389,8 @@ def plot_figure_6(data, fig_dir):
     ax_d.set_title('Diagnostic State Dynamics (Held Out)', fontsize=8.5, fontweight='bold')
     ax_d.grid(True, axis='x', linestyle=':', alpha=0.4)
 
-    pdf_path = os.path.join(fig_dir, 'figure6_parameter_identification.pdf')
-    png_path = os.path.join(fig_dir, 'figure6_parameter_identification.png')
+    pdf_path = os.path.join(fig_dir, f"figure6_parameter_identification_{data['optimizer']}.pdf")
+    png_path = os.path.join(fig_dir, f"figure6_parameter_identification_{data['optimizer']}.png")
     plt.savefig(pdf_path)
     plt.savefig(png_path)
     plt.close()
@@ -397,15 +398,8 @@ def plot_figure_6(data, fig_dir):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description="Generate unified Figure 5 and Figure 6 from optimization artifacts.")
-    parser.add_argument('--optimizer', choices=['neuron', 'brian2', 'jaxley', 'gd'], default='neuron', help="Optimizer outputs to plot (default: neuron)")
-    parser.add_argument('--opt-dir', type=str, default=DEFAULT_OPT_DIR, help="Directory containing optimization outputs")
-    args = parser.parse_args()
-
-    print("=" * 70)
-    print(f"Generating Figure 5 and Figure 6 for {args.optimizer.upper()} Unified Pipeline")
-    print("=" * 70)
-
-    loaded = load_all_data(args.opt_dir, args.optimizer)
-    plot_figure_5(loaded, FIG_DIR)
-    plot_figure_6(loaded, FIG_DIR)
+    parser = argparse.ArgumentParser(description="Figure 5 and Figure 6 for one GA or GD run.")
+    parser.add_argument('run_folder', help="results folder, e.g. optimization/results/gd_forward_seed23")
+    data = load_all_data(parser.parse_args().run_folder)
+    plot_figure_5(data, FIG_DIR)
+    plot_figure_6(data, FIG_DIR)

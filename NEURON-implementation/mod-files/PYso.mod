@@ -47,6 +47,8 @@ PARAMETER {
 }
 
 ASSIGNED {
+    vold (mV)
+    fresh
     v (mV)
     iLeak (mA/cm2)
     iNa (mA/cm2)
@@ -94,6 +96,7 @@ DERIVATIVE states {
 UNITSOFF
 
 INITIAL {
+    fresh = 1
     hNa = hNa
     nK = nK
     hA = hA
@@ -101,8 +104,14 @@ INITIAL {
 }
 
 PROCEDURE evaluate_fct(v (mV)) {
-    alphaM_Na = 0.1 * (v + 33) / (1 - exp(-(v + 33) / 10))
-    betaM_Na = 4 * exp(-(v + 53.7) / 12)
+    LOCAL vh
+    : Gates without a time constant are held during the voltage step. vh is v half a step ahead,
+    : which keeps them second-order accurate.
+    if (fresh == 1) { vold = v  fresh = 0 }
+    vh = v + 0.5 * (v - vold)
+    vold = v
+    alphaM_Na = 0.1 * (vh + 33) / (1 - exp(-(vh + 33) / 10))
+    betaM_Na = 4 * exp(-(vh + 53.7) / 12)
     Minf_Na = alphaM_Na / (alphaM_Na + betaM_Na)
     alphaH_Na = 0.07 * exp(-(v + 50) / 10)
     betaH_Na = 1 / (1 + exp(-(v + 20) / 10))
@@ -111,7 +120,7 @@ PROCEDURE evaluate_fct(v (mV)) {
     betaM_K = 0.125 * exp(-(v + 44) / 25)
     Minf_K = alphaM_K / (alphaM_K + betaM_K)
 
-    Minf_A = 1 / (1 + exp(-(v + 50) / 20))
+    Minf_A = 1 / (1 + exp(-(vh + 50) / 20))
     Hinf_A = 1 / (1 + exp((v + 80) / 6))
 
     Minf_KS = 1 / (1 + exp(-(v + 34) / 6.5))

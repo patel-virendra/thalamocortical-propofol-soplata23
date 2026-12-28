@@ -68,6 +68,25 @@ def apply_dwell_time_jax(raw_states, min_steps=3):
     return filtered_states
 
 
+def switch_time_s(states, i_start_ms, end_ms, window_size_ms=1500.0, step_size_ms=200.0):
+    """
+    Effective I->C switch time in s: i_start + total time spent in I between i_start and end_ms.
+    Equals the switch time for a clean single I->C switch, i_start if always in C, end_ms if always in I, and changes
+    gradually when the network flickers. Works on JAX and NumPy label arrays (0 = I, 1 = C, one per detector step).
+    The detector needs a full window of C firing, so a switch at t is first labelled at t + half a window: the labels are read
+    from i_start + half a window on, and the last label stands for the stretch the detector cannot reach.
+    """
+    centers = np.arange(states.shape[0]) * step_size_ms + window_size_ms / 2.0
+    lo = i_start_ms + window_size_ms / 2.0
+    keep = np.where((centers >= lo - 1e-6) & (centers <= end_ms - window_size_ms / 2.0 + 1e-6))[0]
+    if len(keep) == 0:                                   # run too short to tell (debugging only)
+        return 0.0 * states[0] + (i_start_ms + end_ms) / 2000.0
+    s = states[int(keep[0]):int(keep[-1]) + 1]
+    step = step_size_ms / 1000.0
+    tail = (end_ms - i_start_ms) / 1000.0 - step * len(keep)
+    return i_start_ms / 1000.0 + step * (1.0 - s).sum() + tail * (1.0 - s[-1])
+
+
 def detect_states_from_chunks_jax(
     tc_chunk_spikes,
     chunk_duration_ms=5.0,

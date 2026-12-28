@@ -14,6 +14,7 @@ from datetime import datetime
 import numpy as np
 import matplotlib.pyplot as plt
 import config
+from random_streams import Randomizer
 
 # ==========================================
 # SMART CHECKPOINTING: Skip already completed runs
@@ -61,14 +62,12 @@ if config.idhost == 0:
 
 def get_randomizer(id1, id2, seed):
     """
-    Creates a Random123 object that is unique for:
+    Creates a random stream that is unique for:
     1. The specific cell/synapse (id1)
     2. The cell/synapse type (id2)
     3. The global simulation trial (seed)
     """
-    r = h.Random()
-    r.Random123(id1, id2, seed) 
-    return r
+    return Randomizer(id1, id2, seed)
 
 def onerun(randSeed,Npy,Ninh,Ntc,Nre):
        
@@ -146,39 +145,39 @@ def onerun(randSeed,Npy,Ninh,Ntc,Nre):
 
         # --- Intracortical synapses ---
 
-        for i, syn in enumerate(net.AMPA_PY_PY_synapses):
+        for i, syn in zip(net.synapse_index.get('AMPA_PY_PY', []), net.AMPA_PY_PY_synapses):
             # r.Random123(i, 7, 0)
             r = get_randomizer(i, 7, randSeed)
             syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.res_AMPA = 0.8 - 0.1 * r.uniform(0, 1)
 
-        for i, syn in enumerate(net.NMDA_PY_PY_synapses):
+        for i, syn in zip(net.synapse_index.get('NMDA_PY_PY', []), net.NMDA_PY_PY_synapses):
             # r.Random123(i, 8, 0)
             r = get_randomizer(i, 8, randSeed)
             syn.sNMDA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.xNMDA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.res_NMDA = 0.8 - 0.1 * r.uniform(0, 1)
 
-        for i, syn in enumerate(net.AMPA_PY_IN_synapses):
+        for i, syn in zip(net.synapse_index.get('AMPA_PY_IN', []), net.AMPA_PY_IN_synapses):
             # r.Random123(i, 9, 0)
             r = get_randomizer(i, 9, randSeed)
             syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.res_AMPA = 0.8 - 0.1 * r.uniform(0, 1)
 
-        for i, syn in enumerate(net.NMDA_PY_IN_synapses):
+        for i, syn in zip(net.synapse_index.get('NMDA_PY_IN', []), net.NMDA_PY_IN_synapses):
             # r.Random123(i, 10, 0)
             r = get_randomizer(i, 10, randSeed)
             syn.sNMDA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.xNMDA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.res_NMDA = 0.8 - 0.1 * r.uniform(0, 1)
 
-        for i, syn in enumerate(net.GABAA_IN_PY_synapses):
+        for i, syn in zip(net.synapse_index.get('GABAA_IN_PY', []), net.GABAA_IN_PY_synapses):
             # r.Random123(i, 11, 0)
             r = get_randomizer(i, 11, randSeed)
             syn.sGABAA = 0.0 + 0.1 * r.uniform(0, 1)
             syn.res_GABAA = 0.8 - 0.1 * r.uniform(0, 1)
 
-        for i, syn in enumerate(net.GABAA_IN_IN_synapses):
+        for i, syn in zip(net.synapse_index.get('GABAA_IN_IN', []), net.GABAA_IN_IN_synapses):
             # r.Random123(i, 12, 0)
             r = get_randomizer(i, 12, randSeed)
             syn.sGABAA = 0.0 + 0.1 * r.uniform(0, 1)
@@ -187,22 +186,22 @@ def onerun(randSeed,Npy,Ninh,Ntc,Nre):
         # --- Thalamic synapses ---
 
         if config.current_state_params['include_thalamus']:
-            for i, syn in enumerate(net.AMPA_TC_RE_synapses):
+            for i, syn in zip(net.synapse_index.get('AMPA_TC_RE', []), net.AMPA_TC_RE_synapses):
                 # r.Random123(i, 13, 0)
                 r = get_randomizer(i, 13, randSeed)
                 syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
 
-            for i, syn in enumerate(net.GABAA_RE_RE_synapses):
+            for i, syn in zip(net.synapse_index.get('GABAA_RE_RE', []), net.GABAA_RE_RE_synapses):
                 # r.Random123(i, 14, 0)
                 r = get_randomizer(i, 14, randSeed)
                 syn.sGABAA = 0.0 + 0.1 * r.uniform(0, 1)
 
-            for i, syn in enumerate(net.GABAA_RE_TC_synapses):
+            for i, syn in zip(net.synapse_index.get('GABAA_RE_TC', []), net.GABAA_RE_TC_synapses):
                 # r.Random123(i, 15, 0)
                 r = get_randomizer(i, 15, randSeed)
                 syn.sGABAA = 0.0 + 0.1 * r.uniform(0, 1)
 
-            for i, syn in enumerate(net.GABAB_RE_TC_synapses):
+            for i, syn in zip(net.synapse_index.get('GABAB_RE_TC', []), net.GABAB_RE_TC_synapses):
                 # r.Random123(i, 16, 0)
                 r = get_randomizer(i, 16, randSeed)
                 syn.rGABAB = 0.0 + 0.1 * r.uniform(0, 1)
@@ -211,22 +210,22 @@ def onerun(randSeed,Npy,Ninh,Ntc,Nre):
         # --- Thalamocortical synapses ---
 
         if config.current_state_params['include_thalamocortical_connections']:
-            for i, syn in enumerate(net.AMPA_TC_PY_synapses):
+            for i, syn in zip(net.synapse_index.get('AMPA_TC_PY', []), net.AMPA_TC_PY_synapses):
                 # r.Random123(i, 17, 0)
                 r = get_randomizer(i, 17, randSeed)
                 syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
 
-            for i, syn in enumerate(net.AMPA_TC_IN_synapses):
+            for i, syn in zip(net.synapse_index.get('AMPA_TC_IN', []), net.AMPA_TC_IN_synapses):
                 # r.Random123(i, 18, 0)
                 r = get_randomizer(i, 18, randSeed)
                 syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
 
-            for i, syn in enumerate(net.AMPA_PY_TC_synapses):
+            for i, syn in zip(net.synapse_index.get('AMPA_PY_TC', []), net.AMPA_PY_TC_synapses):
                 # r.Random123(i, 19, 0)
                 r = get_randomizer(i, 19, randSeed)
                 syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
 
-            for i, syn in enumerate(net.AMPA_PY_RE_synapses):
+            for i, syn in zip(net.synapse_index.get('AMPA_PY_RE', []), net.AMPA_PY_RE_synapses):
                 # r.Random123(i, 20, 0)
                 r = get_randomizer(i, 20, randSeed)
                 syn.sAMPA = 0.0 + 0.1 * r.uniform(0, 1)
@@ -241,6 +240,7 @@ def onerun(randSeed,Npy,Ninh,Ntc,Nre):
         set_initial_conditions(randSeed)
 
     # run sim and gather spikes
+    h.secondorder = 2  # Crank-Nicolson. Backward Euler at 0.01 ms makes PY fire about 10% too fast in the first 50 ms
     h.dt = config.time_step #set the time step as set in the config file
     h.steps_per_ms = 1/h.dt #set the number of steps per ms
     config.pc.set_maxstep(10)  # ms, maximum step size for parallel simulation; see https://www.neuron.yale.edu/neuron/static/new_doc/modelspec/programmatic/network/parcon.html#ParallelContext.set_maxstep

@@ -36,3 +36,16 @@ def get_independent_draws(ids, type_id, global_seed, num_draws=1, dist='uniform'
         results[:, idx] = draws
         
     return results
+
+
+def poisson_events(n_cells, population, rate_hz, duration_ms, seed, dt):
+    """Poisson input of one population, the same events as in NEURON and Jaxley for the same seed.
+    population: 1 PY, 2 TC, 3 RE. Returns cell indices and times (ms)."""
+    cells, times = [], []
+    for c in range(n_cells):
+        rng = np.random.Generator(np.random.Philox(np.random.SeedSequence((c, population, int(seed)))))
+        t = np.cumsum(rng.exponential(1000.0 / rate_hz, size=int(rate_hz * duration_ms / 1000.0 * 1.5) + 100))
+        steps = np.unique((t[t < duration_ms] / dt).astype(np.int64))
+        cells.append(np.full(len(steps), c))
+        times.append(steps * dt)
+    return np.concatenate(cells), np.concatenate(times)

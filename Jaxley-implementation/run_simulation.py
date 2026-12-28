@@ -3,7 +3,7 @@ Main simulation runner for the Jaxley thalamocortical network.
 
 Matches NEURON SoplataNet.py:
   - Per-cell seeded initial conditions (matching Random123 streams)
-  - Poisson background noise (NetStim+ExpSyn equivalent)
+  - Poisson background noise (same events as NEURON's VecStim+ExpSyn)
   - External synchronising/desynchronising stimulus
   - Spike detection, raster plot, spike rate printing
   - Data saving (pickle matching NEURON format)
@@ -32,7 +32,7 @@ from network_jaxley import build_network
 
 # ============================================================================
 # POISSON NOISE GENERATORS  (memory-efficient chunked version)
-# Equivalent to NEURON's NetStim (noise=1) + ExpSyn
+# Equivalent to NEURON's VecStim + ExpSyn
 # ============================================================================
 def pregenerate_poisson_spikes(n_cells, rate_hz, duration_ms, base_seed, seed_offset, dt, n_steps):
     """Pregenerate only the integer step indices for Poisson spikes (extremely low memory)."""
@@ -47,8 +47,7 @@ def pregenerate_poisson_spikes(n_cells, rate_hz, duration_ms, base_seed, seed_of
         spike_times = spike_times[spike_times < duration_ms]
         
         indices = (spike_times / dt).astype(np.int64)
-        indices = indices[indices < n_steps]
-        spikes_list.append(indices)
+        spikes_list.append(np.unique(indices[indices < n_steps]))
     return spikes_list
 
 
@@ -77,7 +76,7 @@ def pad_spike_indices(spikes_list, c_start_step, c_end_step, chunk_steps):
 
 @partial(jax.jit, static_argnums=(4, 5))
 def generate_noise_chunk_jax(indices_padded, zi, decay, weight, chunk_steps, n_cells):
-    """Generate filtered Poisson noise entirely on GPU/CPU using JAX scan and scatter."""
+    """Poisson input conductance (uS) of each cell and time step, on GPU/CPU with JAX scan and scatter."""
     rows = jnp.arange(n_cells)[:, None]
     g = jnp.zeros((n_cells, chunk_steps + 1), dtype=jnp.float32)
     g = g.at[rows, indices_padded].add(weight)
@@ -88,7 +87,7 @@ def generate_noise_chunk_jax(indices_padded, zi, decay, weight, chunk_steps, n_c
         return y, y
     
     zf, g_filtered = jax.lax.scan(step_fn, zi, g.T)
-    return g_filtered.T * 68.0, zf
+    return g_filtered.T, zf
 
 
 # ============================================================================
@@ -121,6 +120,7 @@ def set_initial_conditions(net, seed, Npy, Ninh, Ntc, Nre, params):
 
         rd = r(i, 1)
         net.cell(i).branch(1).set("PYdr_CaBuffer", 0.001 + rd.uniform(0, 1) * 0.01)
+        net.cell(i).branch(1).set("v", -68.0 + rd.uniform(0, 1) * 20.0)
 
     # Initialize IKNaSynapse states (concNa and local hNa)
     # Using Philox RNG for reproducibility
@@ -129,7 +129,7 @@ def set_initial_conditions(net, seed, Npy, Ninh, Ntc, Nre, params):
     for i in range(Npy):
         rn = r(i, 6)
         concNa_vals.append(12.0 + rn.uniform(0, 1) * 3.0)
-        hNa_vals.append(0.7 + rn.uniform(0, 1) * 0.1)
+        hNa_vals.append(0.7 + r(i, 0).uniform(0, 1) * 0.1)   # same as the soma's own hNa
     
     net.IKNa.set("IKNa_concNa", np.array(concNa_vals))
     net.IKNa.set("IKNa_hNa",    np.array(hNa_vals))
@@ -629,7 +629,7 @@ def main():
 
     # Pre-compile init and step function outside JIT to prevent tracer leaks and excessive compilation VRAM.
     net.to_jax()
-    init_fn, step_fn = build_init_and_step_fn(net, solver="bwd_euler")
+    init_fn, step_fn = build_init_and_step_fn(net, solver="crank_nicolson")
     all_states, all_params = init_fn([])
 
     # Prepare recording indices and metadata
@@ -657,14 +657,23 @@ def main():
     import gc; gc.collect()
 
     # Setup carrying states and filters
-    chunk_size_ms = 1000.0  # 1 second chunks to keep peak VRAM low
-    chunk_steps = int(chunk_size_ms / dt)
-    n_chunks = int(duration / chunk_size_ms)
+    # 1 second chunks to keep peak VRAM low, shorter if the duration is not a whole number of seconds
+    chunk_size_ms = float(math.gcd(int(duration), 1000))
+    chunk_steps = int(round(chunk_size_ms / dt))
+    n_chunks = int(round(duration / chunk_size_ms))
+
+    # Reversal potential of the Poisson input, one per driven compartment
+    Eext = [cfg.Eext_PYdr] * Npy
+    if params['include_thalamus']:
+        Eext += [cfg.Eext_TC] * Ntc + [cfg.Eext_RE] * Nre
+    Eext = jnp.asarray(Eext, dtype=jnp.float32)
 
     @jax.jit
-    def run_chunk_jitted(states, chunk_stim):
-        def body_fn(state, stim_step):
-            ext_step = {"i": stim_step}
+    def run_chunk_jitted(states, chunk_noise, stim_on, stim_amps):
+        def body_fn(state, inputs):
+            g_noise, on = inputs                 # conductance (uS) per driven compartment; 1 while the stimulus is on
+            i_noise = g_noise * (Eext - state["v"][external_inds["i"]])
+            ext_step = {"i": i_noise + on * stim_amps}
             state = step_fn(state, all_params, ext_step, external_inds, dt)
             recs = jnp.asarray([
                 state[rec_state][rec_ind]
@@ -674,7 +683,7 @@ def main():
             state = jax.tree.map(jax.lax.stop_gradient, state)
             return state, recs
 
-        final_state, recordings = jax.lax.scan(body_fn, states, chunk_stim)
+        final_state, recordings = jax.lax.scan(body_fn, states, (chunk_noise, stim_on))
         return final_state, recordings
 
     # Record the initial somatic state to carry over for spike detection
@@ -758,11 +767,12 @@ def main():
             re_noise_chunk, zi_re = generate_noise_chunk_jax(
                 jnp.asarray(re_indices_padded), zi_re, decay_re, weight_re, chunk_steps, Nre
             )
-            chunk_stim = jnp.hstack([py_noise_chunk.T, tc_noise_chunk.T, re_noise_chunk.T])
+            chunk_noise = jnp.hstack([py_noise_chunk.T, tc_noise_chunk.T, re_noise_chunk.T])
         else:
-            chunk_stim = py_noise_chunk.T
+            chunk_noise = py_noise_chunk.T
 
-        # 3. Apply external stimulus on GPU if within chunk
+        # 3. Mark the steps of this chunk with external stimulus
+        stim_on = np.zeros(chunk_steps, dtype=np.float32)
         if cfg.stim_type != 'none':
             i0 = int(cfg.stim_start / dt)
             i1 = min(int((cfg.stim_start + cfg.stim_dur) / dt), n_steps)
@@ -771,10 +781,10 @@ def main():
             if overlap_start < overlap_end:
                 rel_start = overlap_start - c_start
                 rel_end = overlap_end - c_start
-                chunk_stim = chunk_stim.at[rel_start:rel_end, :].add(stim_amps_jax)
+                stim_on[rel_start:rel_end] = 1.0
 
         # 4. Execute the chunk
-        states_carry, chunk_recs = run_chunk_jitted(states_carry, chunk_stim)
+        states_carry, chunk_recs = run_chunk_jitted(states_carry, chunk_noise, jnp.asarray(stim_on), stim_amps_jax)
         
         # 5. Extract chunk voltage array to host CPU
         chunk_recs_np = np.array(chunk_recs.T)

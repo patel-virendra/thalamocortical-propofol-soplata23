@@ -187,7 +187,7 @@ class Net:
 
     def run(self):
         print(f"\nRunning simulation for {config.duration / b2.ms:.0f} ms ...")
-        b2.seed(0)
+        b2.seed(config.randSeed)
         self.network.run(config.duration)
         b2.device.build(
             directory=config.standalone_dir,

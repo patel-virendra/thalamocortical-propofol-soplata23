@@ -75,6 +75,7 @@ thalamocortical-propofol-soplata23/          ← PROJECT ROOT (run Analysis_Pipe
 │   │                                        #   AMPA, AMPAD, GABAA, GABAAD, GABAB, NMDAD
 │   ├── config.py                            # CLI flags, global parameters, condition tables
 │   ├── cells.py                             # Cell classes (PYso, PYdr, IN, TC, RE)
+│   ├── random_streams.py                    # Random numbers and Poisson input shared by all three engines
 │   ├── netcon.py                            # Nearest-neighbour connectivity
 │   ├── network.py                           # Synapses, spike/EEG gathering, raster plot, data saving
 │   ├── SoplataNet.py                        # ▶ Main entry point
@@ -92,7 +93,7 @@ thalamocortical-propofol-soplata23/          ← PROJECT ROOT (run Analysis_Pipe
 │
 ├── Brian2-implementation/                   # Brian2 engine (cpp_standalone + OpenMP)
 │   ├── config.py                            # CLI flags, parameters, Brian2 device/clock setup
-│   ├── utils.py                             # RNG helpers mimicking NEURON's Random123
+│   ├── utils.py                             # Random numbers and Poisson input, same as NEURON and Jaxley
 │   ├── cells.py / synapses.py / netcon.py   # Cell equations, synapses, connectivity
 │   ├── network.py                           # Builds/assembles the model; raster + data saving
 │   ├── KopellNet.py                         # ▶ Main entry point
@@ -123,18 +124,21 @@ thalamocortical-propofol-soplata23/          ← PROJECT ROOT (run Analysis_Pipe
 │   ├── benchmarks/                          # run_benchmarks.py, plot_benchmarks.py, *.json results
 │   └── figures/                             # Output of the cross-framework / GA / benchmark scripts
 │
-├── optimization/                            # Unified optimization pipeline (all engines)
-│   ├── optimization_targets.py              # Single source of truth: targets, windows, bounds
-│   ├── features_numpy.py / features_jaxley.py   # Loss features (NumPy for NEURON/Brian2, JAX for Jaxley)
-│   ├── state_detection.py                   # Whole-simulation C/I-state detection (validation)
-│   ├── optimize_neuron_ga.py                # GA driving NEURON-implementation/SoplataNet.py
-│   ├── optimize_brian2_ga.py                # GA driving Brian2-implementation/KopellNet.py
-│   ├── optimize_jaxley_ga.py                # GA on Jaxley (in-process, GPU-batched)
-│   ├── optimize_jaxley_gd.py                # Gradient descent (Adam) through Jaxley
-│   ├── gd_noise_floor.py, compare_basins.py, posthoc_validation.py, verify_optimization_consistency.py
-│   ├── test_*.py                            # Unit / parity tests (pytest)
-│   ├── diagnosis/, pac_analysis/, envelope_analysis/   # Follow-up diagnostic studies + reports
-│   └── THALAMOCORTICAL_PROPOFOL_OPTIMIZATION_SUMMARY.md  # Design document for the pipeline
+├── optimization/                            # Parameter optimization (all engines, one problem definition)
+│   ├── optimize_jaxley_gd.py                # Gradient descent: forward gradients or truncated backprop
+│   ├── optimize_jaxley_ga.py                # Genetic algorithm on Jaxley (in-process, GPU-batched)
+│   ├── optimize_neuron_ga.py                # Genetic algorithm driving NEURON-implementation/SoplataNet.py
+│   ├── optimize_brian2_ga.py                # Genetic algorithm driving Brian2-implementation/KopellNet.py
+│   ├── optimization_targets.py              # Single source of truth: parameters, windows, targets, loss weights
+│   ├── features_numpy.py / features_jaxley.py   # The loss (NumPy for NEURON/Brian2, JAX for Jaxley)
+│   ├── state_detection.py                   # I/C-state detection from TC spike gaps
+│   ├── jaxley_simulator.py                  # The Jaxley network shared by the GA and both GD methods
+│   ├── forward_gradient.py / backprop_gradient.py   # The two gradient estimators
+│   ├── ga_engine.py, reporting.py           # Shared GA; logs and result files
+│   ├── compare_runs.py, check_unseen_seeds.py   # Runs side by side; best points on noise seeds nobody trained on
+│   ├── tests/                               # Unit and consistency tests (pytest)
+│   ├── diagnosis/, pac_analysis/, envelope_analysis/   # Earlier diagnostic studies + reports
+│   └── THALAMOCORTICAL_PROPOFOL_OPTIMIZATION_SUMMARY.md  # Design of the earlier 30 s pipeline (superseded)
 │
 └── jupyter-notebooks/                       # Self-contained tutorials (local or Google Colab)
     ├── Tutorial_NEURON.ipynb, Tutorial_Brian2.ipynb, Tutorial_Jaxley.ipynb
@@ -480,7 +484,7 @@ Most scripts use paths **relative to the current working directory**, so the dir
 | `Analysis_Pipeline/analysis.py`, `analyze_perturbations.py`, `analyze_tables.py` | **`PROJECT_ROOT`** | `<engine>/results/data/…` | `<engine>/results/figures/…`, `<engine>/results/models/hmm_model.pkl` |
 | `Analysis_Pipeline/benchmarks/run_benchmarks.py` | **`PROJECT_ROOT`** | all three engines | `Analysis_Pipeline/benchmarks/*.json` |
 | `Analysis_Pipeline/generate_*.py`, `plot_benchmarks.py` | `PROJECT_ROOT` (paths resolved from the script location) | engine results / `optimization/` | `Analysis_Pipeline/figures/` |
-| `optimization/*.py` | `optimization/` (recommended; engine paths are resolved from the script location) | `NEURON-implementation/`, `Brian2-implementation/`, `Jaxley-implementation/` | `optimization/` (or `--output DIR`) |
+| `optimization/*.py` | `optimization/` (recommended; engine paths are resolved from the script location) | `NEURON-implementation/`, `Brian2-implementation/`, `Jaxley-implementation/` | `optimization/results/` (or `--output DIR`) |
 | Notebooks | `jupyter-notebooks/` | `mod-files-notebook/` | nothing |
 
 Environment variables that must be set (all handled by Step 4's activation hooks / Step 0's `~/.bashrc` block):
@@ -517,7 +521,7 @@ mpiexec -n 1 nrniv -mpi -python SoplataNet.py --coreneuron --gpu --duration 1500
 mpiexec -n 8 nrniv -mpi -python SoplataNet.py --record_voltages
 ```
 
-NEURON-only flags: `--coreneuron`, `--gpu`, `--gKLeak`. Default seed: 64. Results are bitwise identical for the same seed **and** the same number of MPI ranks.
+NEURON-only flags: `--coreneuron`, `--gpu`, `--gKLeak`. Default seed: 64. The seed sets starting values, noise and connection resistances, whatever the number of MPI ranks. Results are bitwise identical for the same seed and the same number of ranks; a different number changes only the rounding.
 
 ### Brian2
 
@@ -623,38 +627,44 @@ These pick the most recent `sim_data_propofol_*.pkl` of each engine and write to
 
 ## Parameter Optimization (GA & Gradient Descent)
 
-`optimization/` fits 5 free synaptic conductances (`gAMPA_PY_IN`, `gGABAA_IN_PY`, `gAMPA_TC_IN`, `gAMPA_TC_PY`, `gAMPA_PY_PY`, in log10 S/cm²) to spike-rate and EEG targets in fixed I-state (7.5-10 s) and C-state (20-22.5 s) windows of a 30 s simulation. All four drivers share one problem definition in `optimization_targets.py`. Full design notes: [`optimization/THALAMOCORTICAL_PROPOFOL_OPTIMIZATION_SUMMARY.md`](optimization/THALAMOCORTICAL_PROPOFOL_OPTIMIZATION_SUMMARY.md).
+`optimization/` fits 5 free synaptic conductances (`gAMPA_PY_IN`, `gGABAA_IN_PY`, `gAMPA_TC_IN`, `gAMPA_TC_PY`, `gAMPA_PY_PY`, in log10 S/cm²) to firing rates, slow and fast EEG waves, and the time of the I→C switch. Each simulation lasts 20 s: the I state is measured at 5-8 s, the C state at 17-20 s, and the switch should fall between 8 and 13 s. GA and GD minimise the same loss, defined in `optimization_targets.py`.
 
 ```bash
 conda activate anesthesia
 cd "$PROJECT_ROOT/optimization"
-mkdir -p logs
 
-# Genetic algorithm, NEURON (requires compiled x86_64/ in NEURON-implementation; add --coreneuron if compiled with -coreneuron)
-nohup python -u optimize_neuron_ga.py --pop-size 64 --generations 30 --cores 40 --mpi-procs 2 --coreneuron > logs/neuron_ga.log 2>&1 &
+# Gradient descent with forward gradients (about 21 min per iteration on an RTX 4050, 6 GB)
+python optimize_jaxley_gd.py --gpu
 
-# Genetic algorithm, Brian2
-nohup python -u optimize_brian2_ga.py --pop-size 64 --generations 30 --openmp-threads 1 > logs/brian2_ga.log 2>&1 &
+# Gradient descent with truncated backpropagation, for comparison
+python optimize_jaxley_gd.py --gpu --method backprop
+python optimize_jaxley_gd.py --gpu --method backprop --balance-grads
 
-# Genetic algorithm, Jaxley (GPU-batched)
-nohup python -u optimize_jaxley_ga.py --gpu --pop-size 48 --generations 24 > logs/jaxley_ga.log 2>&1 &
-
-# Gradient descent (Adam) through Jaxley, tuned for a 6 GB GPU
-nohup python -u optimize_jaxley_gd.py --gpu --iterations 24 --batch-size 4 --lr 0.025 > logs/jaxley_gd.log 2>&1 &
-
-tail -f logs/jaxley_gd.log
+# Genetic algorithms
+python optimize_jaxley_ga.py --gpu
+python optimize_neuron_ga.py --mpi-procs 2 --coreneuron      # needs compiled mechanisms
+python optimize_brian2_ga.py
 ```
 
-Common GA flags: `--pop-size`, `--generations`, `--init-mode {perturbed,random}`, `--duration`, `--seed`, `--resume`, `--resume-from`, `--checkpoint-interval`, `--output DIR`, `--small`. GD extras: `--lr`, `--batch-size`, `--sigma`, `--tbptt-chunks`, `--clip-norm`, `--init-candidates`. Outputs (`history_*.pkl`, `archive_*.pkl`, `best_*.json`, `detailed_report_*.txt`, `*_log.csv`) go to `optimization/` unless `--output` is given.
+For long runs, put `nohup` in front and `> /dev/null 2>&1 &` behind: every run writes its own log. Defaults: seed 23, 25 iterations (GD) or 30 generations of 64 (GA). `--resume` continues an interrupted run exactly where it stopped, and `--help` lists the few other options.
 
-Post-processing and tests:
+Each run gets a folder, `optimization/results/<method>_seed<seed>/` (or `--output DIR`):
+
+| File | Content |
+|---|---|
+| `run.log` | Short progress report, one block per iteration or generation |
+| `progress.csv` | One row per step: loss, seeds in the right state, conductances, rates, waves |
+| `history.pkl` | Everything: each simulation's loss and features, slopes or per-seed gradients, populations, EEG traces |
+| `best.json` | Best point, target by target |
+| `config.json`, `code.zip` | Settings, protocol, targets and loss weights of the run; the scripts that produced it |
+
+Afterwards:
 
 ```bash
-cd "$PROJECT_ROOT/optimization"
-python posthoc_validation.py --optimizer auto
-python verify_optimization_consistency.py
-python -m pytest test_features_numpy_unit.py test_features_unit.py test_state_detection.py
-cd "$PROJECT_ROOT" && python Analysis_Pipeline/generate_ga_figures.py --optimizer gd   # neuron | brian2 | jaxley | gd
+python compare_runs.py results/ga_jaxley_seed23 results/gd_forward_seed23
+python check_unseen_seeds.py --gpu results/ga_jaxley_seed23 results/gd_forward_seed23
+python ../Analysis_Pipeline/generate_ga_figures.py results/gd_forward_seed23
+python -m pytest tests                                       # about 5 min; the small-network tests are the slow ones
 ```
 
 ---
@@ -734,7 +744,10 @@ The NEURON engine is purpose-built for HPC environments with the following desig
 The depressing synapses (`AMPAD`, `GABAAD`, `NMDAD`) combine two mechanisms. The gating variable (e.g. `sAMPA`) is a continuous ODE driven by the presynaptic voltage `v_pre`, which arrives through `pc.target_var`. The resource variable (`res_AMPA`, `res_GABAA`, `res_NMDA`) recovers continuously toward 1 (`res' = (1 - res) / tauRes`, `tauRes = 400 ms`). Each presynaptic spike, delivered as a `NetCon` event, scales it in `NET_RECEIVE` by `res = res * deprFactor` (`deprFactor = 0.9`). This matches the instantaneous `on_pre` depression in the Brian2 implementation. An alternative formulation that spreads the depression over a short `spike_activity` pulse inside the ODE (`release_time = 2·dt`) is kept, commented out, in each `.mod` file. Because the model mixes continuous voltage transfer with discrete events, use the fixed-step integrator (see [Key Observations](#key-observations)).
 
 **Cell-Relative Stable RNG**
-Random number generation uses the `Random123` generator keyed to stable `(Cell_GID, Synapse_ID)` tuples. Results are **mathematically deterministic and bitwise identical** provided the same number of MPI ranks (`nhost`) is used each time.
+Every random number is keyed to `(cell or synapse number, type, seed)`, as in NEURON's `Random123`, with numbers drawn from numpy's Philox generator (`random_streams.py`). Starting values and Poisson input do not depend on how the cells are split between MPI ranks. Results are **deterministic and bitwise identical** provided the same number of MPI ranks (`nhost`) is used each time.
+
+**Same Seed, Same Simulation in All Three Engines**
+NEURON, Brian2 and Jaxley draw the same starting values and the same Poisson events for the same seed. The events are drawn before the run starts. All three integrate the membrane voltage with a second-order method at 0.01 ms: Crank-Nicolson in NEURON (`h.secondorder = 2`) and Jaxley, Runge-Kutta in Brian2 (TC cells and synapses use Euler). Spike times agree closely at first and then drift apart, because the network amplifies rounding and step errors. Compare single runs over the first tens of milliseconds, and longer runs over many seeds.
 
 **SIMD & SoA Memory Layout**
 Compiled with Structure of Arrays (SoA) layout and SIMD math optimizations (`-DNRN_ENABLE_MATH_OPT=ON`) to maximize CPU cache line efficiency. In practice, this yields nearly twice the throughput of a standard NEURON build.
@@ -759,9 +772,6 @@ NEURON with MPI provides superior single-simulation performance. Speedup scales 
 
 **GPU execution**
 CoreNEURON-GPU (build 4B) and Jaxley (`--gpu`) both run the full model on NVIDIA GPUs; Jaxley additionally makes the model differentiable, which the gradient-descent optimizer relies on. See [Benchmarks](#benchmarks) for measured CPU/GPU throughput.
-
-**Higher IN cell spike rate in Brian2**
-With identical configuration, random seeds, and the `euler` solver, IN cells in Brian2 exhibit approximately twice the spike rate seen in NEURON. No numerical discrepancy source was identified, and the difference is likely attributable to architectural differences between the two simulators. If a closer match is required, apply an empirical scaling constant to the conductance of the AMPA synapses from `PYso→IN`.
 
 ---
 

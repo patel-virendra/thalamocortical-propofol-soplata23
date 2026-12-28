@@ -1,5 +1,6 @@
 import config
 from neuron import h
+from random_streams import POISSON_PY, POISSON_RE, POISSON_TC, Randomizer, poisson_times
 import numpy as np
 import matplotlib.pyplot as plt
 h('load_file("stdgui.hoc")')
@@ -133,7 +134,7 @@ class PYCell(Cell):
         
         Axial resistance (Ra) is dynamically calculated to achieve the same
         absolute inter-compartmental conductance as the old ICOM mechanism:
-        ~1.75 µS ± 0.1 µS (Gaussian variance, MPI-safe via Random123).
+        ~1.75 µS ± 0.1 µS (Gaussian variance, MPI-safe, one random stream per cell).
         """
         # --- Soma geometry (from old PYsoCell) ---
         self.soma.diam = self.soma.L = 69.1   # Length and diameter in microns
@@ -145,9 +146,7 @@ class PYCell(Cell):
 
         # --- Calculate Ra to match the old ICOM absolute conductance ---
         # Target conductance: 1.75 µS with ±0.1 µS Gaussian variance
-        # Use Random123 with id2=5 to match old ICOM RNG stream exactly
-        r = h.Random()
-        r.Random123(self.gid, 5, self.randSeed)
+        r = Randomizer(self.gid, 5, self.randSeed)
         G_target_uS = r.normal(1.75, 0.1**2)  # µS, mean=1.75, var=0.01
         # G_target_uS = 1.75 # (fixed conductance across all the cells)
 
@@ -201,7 +200,7 @@ class PYCell(Cell):
         # NOTE: concNa initialization and dynamic wiring of ina_soma / ina_dend 
         # is handled dynamically in SoplataNet.py and network.py
     def applyPoisson(self):
-        """Applies CVode-safe Poisson noise to the dendrite using NetStim and ExpSyn.
+        """Applies CVode-safe Poisson noise to the dendrite using VecStim and ExpSyn.
         
         This was previously in the separate PYdrCell class. The noise targets
         the dendritic compartment to provide background excitatory drive.
@@ -210,13 +209,12 @@ class PYCell(Cell):
         # 1. Set parameters for the noise from your config file
         rate = config.baseline_PYdr  # e.g., 40 Hz
         
-        # 2. Create the NetStim spike generator
-        # We attach it to `self` to prevent it from being garbage collected
-        self.ns = h.NetStim()
-        self.ns.interval = 1000.0 / rate  # Convert rate (Hz) to mean interval (ms)
-        self.ns.number = 1e9                     # Large number for continuous firing
-        self.ns.noise = 1                 # A value of 1 makes the intervals exponential (a Poisson process)
-        self.ns.start = 0                 # Start generating spikes at t=0
+        # 2. Play the Poisson events, drawn in advance so that every seed has its own noise
+        # and all three simulators get the same events for the same seed
+        self.ns_times = h.Vector(poisson_times(self.gid, POISSON_PY, rate,
+                                               config.duration, self.randSeed, config.time_step))
+        self.ns = h.VecStim()
+        self.ns.play(self.ns_times)
 
         # 3. Create a simple exponential synapse to receive the noise
         # ExpSyn is a built-in NEURON mechanism that does exactly what your Python code did.
@@ -230,7 +228,7 @@ class PYCell(Cell):
 
         # 4. Connect the spike generator to the synapse with a NetCon
         self.nc = h.NetCon(self.ns, self.syn)
-        self.nc.delay = 0.1  # Use a minimal, non-zero delay for numerical stability
+        self.nc.delay = 0  # the event acts in the step it is drawn for, as in Brian2 and Jaxley
 
         # The 'weight' of the NetCon corresponds to the peak conductance increase (g_max) 
         # for a single noisy event. This is the equivalent of the 'kick' in your python script.
@@ -257,7 +255,7 @@ class PYCell(Cell):
         
         self.nc.weight[0] = weight_uS
 
-        # print(f"Attached NetStim-based Poisson noise to PYCell dendrite {self.gid}")
+        # print(f"Attached VecStim-based Poisson noise to PYCell dendrite {self.gid}")
 
     def applyStimulus(self):
         """Apply external current stimulus to the PYCell."""
@@ -311,18 +309,17 @@ class TCCell(Cell):
         self.soma(0.5).gKLeak_TC = config.current_state_params['gKLeak'] # S/cm2
 
     def applyPoisson(self):
-        """Applies CVode-safe Poisson noise using NetStim and ExpSyn."""
+        """Applies CVode-safe Poisson noise using VecStim and ExpSyn."""
         
         # 1. Set parameters for the noise from your config file
         rate = config.baseline_TC  # e.g., 40 Hz
         
-        # 2. Create the NetStim spike generator
-        # We attach it to `self` to prevent it from being garbage collected
-        self.ns = h.NetStim()
-        self.ns.interval = 1000.0 / rate  # Convert rate (Hz) to mean interval (ms)
-        self.ns.number = 1e9                     # Large number for continuous firing
-        self.ns.noise = 1                 # A value of 1 makes the intervals exponential (a Poisson process)
-        self.ns.start = 0                 # Start generating spikes at t=0
+        # 2. Play the Poisson events, drawn in advance so that every seed has its own noise
+        # and all three simulators get the same events for the same seed
+        self.ns_times = h.Vector(poisson_times(self.gid - config.Npy - config.Ninh, POISSON_TC, rate,
+                                               config.duration, self.randSeed, config.time_step))
+        self.ns = h.VecStim()
+        self.ns.play(self.ns_times)
 
         # 3. Create a simple exponential synapse to receive the noise
         # ExpSyn is a built-in NEURON mechanism that does exactly what your Python code did.
@@ -335,7 +332,7 @@ class TCCell(Cell):
 
         # 4. Connect the spike generator to the synapse with a NetCon
         self.nc = h.NetCon(self.ns, self.syn)
-        self.nc.delay = 0.1  # Use a minimal, non-zero delay for numerical stability
+        self.nc.delay = 0  # the event acts in the step it is drawn for, as in Brian2 and Jaxley
 
         # The 'weight' of the NetCon corresponds to the peak conductance increase (g_max) 
         # for a single noisy event. This is the equivalent of the 'kick' in your python script.
@@ -362,7 +359,7 @@ class TCCell(Cell):
         
         self.nc.weight[0] = weight_uS
 
-        # print(f"Attached NetStim-based Poisson noise to TC cell {self.gid}")
+        # print(f"Attached VecStim-based Poisson noise to TC cell {self.gid}")
 
     def createSynapses(self):
         pass
@@ -379,18 +376,17 @@ class RECell(Cell):
         self.soma.insert('RE')
 
     def applyPoisson(self):
-        """Applies CVode-safe Poisson noise using NetStim and ExpSyn."""
+        """Applies CVode-safe Poisson noise using VecStim and ExpSyn."""
         
         # 1. Set parameters for the noise from your config file
         rate = config.baseline_RE  # e.g., 40 Hz
         
-        # 2. Create the NetStim spike generator
-        # We attach it to `self` to prevent it from being garbage collected
-        self.ns = h.NetStim()
-        self.ns.interval = 1000.0 / rate  # Convert rate (Hz) to mean interval (ms)
-        self.ns.number = 1e9                     # Large number for continuous firing
-        self.ns.noise = 1                 # A value of 1 makes the intervals exponential (a Poisson process)
-        self.ns.start = 0                 # Start generating spikes at t=0
+        # 2. Play the Poisson events, drawn in advance so that every seed has its own noise
+        # and all three simulators get the same events for the same seed
+        self.ns_times = h.Vector(poisson_times(self.gid - config.Npy - config.Ninh - config.Ntc, POISSON_RE, rate,
+                                               config.duration, self.randSeed, config.time_step))
+        self.ns = h.VecStim()
+        self.ns.play(self.ns_times)
 
         # 3. Create a simple exponential synapse to receive the noise
         # ExpSyn is a built-in NEURON mechanism that does exactly what your Python code did.
@@ -403,7 +399,7 @@ class RECell(Cell):
 
         # 4. Connect the spike generator to the synapse with a NetCon
         self.nc = h.NetCon(self.ns, self.syn)
-        self.nc.delay = 0.1  # Use a minimal, non-zero delay for numerical stability
+        self.nc.delay = 0  # the event acts in the step it is drawn for, as in Brian2 and Jaxley
 
         # The 'weight' of the NetCon corresponds to the peak conductance increase (g_max) 
         # for a single noisy event. This is the equivalent of the 'kick' in your python script.
@@ -430,7 +426,7 @@ class RECell(Cell):
         
         self.nc.weight[0] = weight_uS
 
-        # print(f"Attached NetStim-based Poisson noise to RE cell {self.gid}")
+        # print(f"Attached VecStim-based Poisson noise to RE cell {self.gid}")
 
     def createSynapses(self):
         pass

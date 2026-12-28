@@ -17,6 +17,7 @@ brian2_standalone_output_*/
 
 # Scratch / temporary working directories (anywhere in the tree)
 scratch/
+*scratch*/
 tmp*/
 logs/
 nvidia-mps/
@@ -27,6 +28,9 @@ nohup.out
 *.bak
 *.bak_*
 *.before-*
+
+# Working notes, kept locally
+optimization/GD_FINDINGS.md
 
 # Personal shell history (never commit)
 bash_history

@@ -27,6 +27,9 @@ class Net:
         self.Ntc=Ntc                     #number of thalamic cells
         self.Nre=Nre                     #number of reticular cells
 
+        # Number of each local synapse in the whole network. Random starting values use it, so that they do not depend
+        # on how the cells are split between MPI processes
+        self.synapse_index = {}
         self.N = Npy+Ninh+Ntc+Nre     # total number of cells in network
         self.cells = []                       # List of Cell objects in the net
         self.nclist = []                      # List of NetCon in the net
@@ -260,7 +263,7 @@ class Net:
         self.AMPA_PY_PY_synapses = []
         self.AMPA_PY_PY_netcons = []
         self.AMPA_PY_PY_per_PY = [[] for _ in range(self.Npy)]
-        for src, tgt in zip(sources1, targets1):
+        for k, (src, tgt) in enumerate(zip(sources1, targets1)):
             py_src_gid = src
             py_tgt_gid = tgt
             if config.pc.gid_exists(py_tgt_gid):
@@ -279,6 +282,7 @@ class Net:
                 syn.remove_recurrent_bool = 1 if Remove_Recurrent_Bool else 0
                 syn.area_post = py_cell.dend(0.5).area() * 1e-8
                 self.AMPA_PY_PY_synapses.append(syn)
+                self.synapse_index.setdefault('AMPA_PY_PY', []).append(k)
                 self.AMPA_PY_PY_per_PY[tgt].append(syn)
 
                 # ==========================================================
@@ -306,7 +310,7 @@ class Net:
         self.NMDA_PY_PY_synapses = []
         self.NMDA_PY_PY_netcons = []
         self.NMDA_PY_PY_per_PY = [[] for _ in range(self.Npy)]
-        for src, tgt in zip(sources2, targets2):
+        for k, (src, tgt) in enumerate(zip(sources2, targets2)):
             py_src_gid = src
             py_tgt_gid = tgt
             if config.pc.gid_exists(py_tgt_gid):
@@ -327,6 +331,7 @@ class Net:
                 syn.remove_recurrent_bool = 1 if Remove_Recurrent_Bool else 0
                 syn.area_post = py_cell.dend(0.5).area() * 1e-8
                 self.NMDA_PY_PY_synapses.append(syn)
+                self.synapse_index.setdefault('NMDA_PY_PY', []).append(k)
                 self.NMDA_PY_PY_per_PY[tgt].append(syn)
 
                 # ==========================================================
@@ -357,7 +362,7 @@ class Net:
         self.AMPA_PY_IN_synapses = []
         self.AMPA_PY_IN_netcons = []
         self.AMPA_PY_IN_per_IN = [[] for _ in range(self.Ninh)]
-        for src, tgt in zip(sources3, targets3):
+        for k, (src, tgt) in enumerate(zip(sources3, targets3)):
             py_src_gid = src
             inh_tgt_gid = tgt + self.Npy
             if config.pc.gid_exists(inh_tgt_gid):
@@ -376,6 +381,7 @@ class Net:
                 syn.remove_recurrent_bool = 1 if Remove_Recurrent_Bool else 0
                 syn.area_post = inh_cell.soma(0.5).area() * 1e-8
                 self.AMPA_PY_IN_synapses.append(syn)
+                self.synapse_index.setdefault('AMPA_PY_IN', []).append(k)
                 self.AMPA_PY_IN_per_IN[tgt].append(syn)
 
                 # ==========================================================
@@ -403,7 +409,7 @@ class Net:
         self.NMDA_PY_IN_synapses = []
         self.NMDA_PY_IN_netcons = []
         self.NMDA_PY_IN_per_IN = [[] for _ in range(self.Ninh)]
-        for src, tgt in zip(sources4, targets4):
+        for k, (src, tgt) in enumerate(zip(sources4, targets4)):
             py_src_gid = src
             inh_tgt_gid = tgt + self.Npy
             if config.pc.gid_exists(inh_tgt_gid):
@@ -424,6 +430,7 @@ class Net:
                 syn.remove_recurrent_bool = 1 if Remove_Recurrent_Bool else 0
                 syn.area_post = inh_cell.soma(0.5).area() * 1e-8
                 self.NMDA_PY_IN_synapses.append(syn)
+                self.synapse_index.setdefault('NMDA_PY_IN', []).append(k)
                 self.NMDA_PY_IN_per_IN[tgt].append(syn)
 
                 # ==========================================================
@@ -451,7 +458,7 @@ class Net:
         self.GABAA_IN_PY_synapses = []
         self.GABAA_IN_PY_netcons = []
         self.GABAA_IN_PY_per_PY = [[] for _ in range(self.Npy)]
-        for src, tgt in zip(sources5, targets5):
+        for k, (src, tgt) in enumerate(zip(sources5, targets5)):
             inh_src_gid = src + self.Npy
             py_tgt_gid = tgt
             if config.pc.gid_exists(py_tgt_gid):
@@ -472,6 +479,7 @@ class Net:
                 syn.propoTauMult = config.current_state_params['propoTauMult']
                 syn.area_post = py_cell.soma(0.5).area() * 1e-8
                 self.GABAA_IN_PY_synapses.append(syn)
+                self.synapse_index.setdefault('GABAA_IN_PY', []).append(k)
                 self.GABAA_IN_PY_per_PY[tgt].append(syn)
 
                 # ==========================================================
@@ -502,7 +510,7 @@ class Net:
         self.GABAA_IN_IN_synapses = []
         self.GABAA_IN_IN_netcons = []
         self.GABAA_IN_IN_per_IN = [[] for _ in range(self.Ninh)]
-        for src, tgt in zip(sources6, targets6):
+        for k, (src, tgt) in enumerate(zip(sources6, targets6)):
             inh_src_gid = src + self.Npy
             inh_tgt_gid = tgt + self.Npy
             if config.pc.gid_exists(inh_tgt_gid):
@@ -523,6 +531,7 @@ class Net:
                 syn.propoTauMult = config.current_state_params['propoTauMult']
                 syn.area_post = inh_cell.soma(0.5).area() * 1e-8
                 self.GABAA_IN_IN_synapses.append(syn)
+                self.synapse_index.setdefault('GABAA_IN_IN', []).append(k)
                 self.GABAA_IN_IN_per_IN[tgt].append(syn)
 
                 # ==========================================================
@@ -555,7 +564,7 @@ class Net:
             sources7, targets7 = np.where(conn7 == 1)  # Get indices where conn[i, j] = 1
             self.AMPA_TC_RE_synapses = []
             self.AMPA_TC_RE_per_RE = [[] for _ in range(self.Nre)]
-            for src, tgt in zip(sources7, targets7):
+            for k, (src, tgt) in enumerate(zip(sources7, targets7)):
                 tc_src_gid = src + self.Npy + self.Ninh
                 re_tgt_gid = tgt + self.Npy + self.Ninh + self.Ntc
                 if config.pc.gid_exists(re_tgt_gid):
@@ -568,6 +577,7 @@ class Net:
                     syn.tauAMPA = 2 # ms
                     syn.area_post = re_cell.soma(0.5).area() * 1e-8 # um2 to cm2
                     self.AMPA_TC_RE_synapses.append(syn)
+                    self.synapse_index.setdefault('AMPA_TC_RE', []).append(k)
                     self.AMPA_TC_RE_per_RE[tgt].append(syn)
                     config.pc.target_var(syn, syn._ref_v_pre, tc_src_gid + gid_offset)
                     # print(f"Process {config.idhost}: Connected TC {tc_src_gid} to RE {re_tgt_gid} with AMPA")
@@ -577,7 +587,7 @@ class Net:
             sources8, targets8 = np.where(conn8 == 1)  # Get indices where conn[i, j] = 1
             self.GABAA_RE_RE_synapses = []
             self.GABAA_RE_RE_per_RE = [[] for _ in range(self.Nre)]
-            for src, tgt in zip(sources8, targets8):
+            for k, (src, tgt) in enumerate(zip(sources8, targets8)):
                 re_src_gid = src + self.Npy + self.Ninh + self.Ntc
                 re_tgt_gid = tgt + self.Npy + self.Ninh + self.Ntc
                 if config.pc.gid_exists(re_tgt_gid):
@@ -592,6 +602,7 @@ class Net:
                     syn.propoCondMult = config.current_state_params['propoCondMult']
                     syn.propoTauMult = config.current_state_params['propoTauMult']
                     self.GABAA_RE_RE_synapses.append(syn)
+                    self.synapse_index.setdefault('GABAA_RE_RE', []).append(k)
                     self.GABAA_RE_RE_per_RE[tgt].append(syn)
                     config.pc.target_var(syn, syn._ref_v_pre, re_src_gid + gid_offset)
                     # print(f"Process {config.idhost}: Connected RE {re_src_gid} to RE {re_tgt_gid} with GABAA")
@@ -601,7 +612,7 @@ class Net:
             sources9, targets9 = np.where(conn9 == 1)  # Get indices where conn[i, j] = 1
             self.GABAA_RE_TC_synapses = []
             self.GABAA_RE_TC_per_TC = [[] for _ in range(self.Ntc)]
-            for src, tgt in zip(sources9, targets9):
+            for k, (src, tgt) in enumerate(zip(sources9, targets9)):
                 re_src_gid = src + self.Npy + self.Ninh + self.Ntc
                 tc_tgt_gid = tgt + self.Npy + self.Ninh
                 if config.pc.gid_exists(tc_tgt_gid):
@@ -616,6 +627,7 @@ class Net:
                     syn.propoCondMult = config.current_state_params['propoCondMult']
                     syn.propoTauMult = config.current_state_params['propoTauMult']
                     self.GABAA_RE_TC_synapses.append(syn)
+                    self.synapse_index.setdefault('GABAA_RE_TC', []).append(k)
                     self.GABAA_RE_TC_per_TC[tgt].append(syn)
                     config.pc.target_var(syn, syn._ref_v_pre, re_src_gid + gid_offset)
                     # print(f"Process {config.idhost}: Connected RE {re_src_gid} to TC {tc_tgt_gid} with GABAA")
@@ -625,7 +637,7 @@ class Net:
             sources10, targets10 = np.where(conn10 == 1)  # Get indices where conn[i, j] = 1
             self.GABAB_RE_TC_synapses = []
             self.GABAB_RE_TC_per_TC = [[] for _ in range(self.Ntc)]
-            for src, tgt in zip(sources10, targets10):
+            for k, (src, tgt) in enumerate(zip(sources10, targets10)):
                 re_src_gid = src + self.Npy + self.Ninh + self.Ntc
                 tc_tgt_gid = tgt + self.Npy + self.Ninh
                 if config.pc.gid_exists(tc_tgt_gid):
@@ -640,6 +652,7 @@ class Net:
                     syn.K4 = 0.034 # ms-1
                     syn.area_post = tc_cell.soma(0.5).area() * 1e-8 # um2 to cm2
                     self.GABAB_RE_TC_synapses.append(syn)
+                    self.synapse_index.setdefault('GABAB_RE_TC', []).append(k)
                     self.GABAB_RE_TC_per_TC[tgt].append(syn)
                     config.pc.target_var(syn, syn._ref_v_pre, re_src_gid + gid_offset)
                     # print(f"Process {config.idhost}: Connected RE {re_src_gid} to TC {tc_tgt_gid} with GABAB")
@@ -657,7 +670,7 @@ class Net:
             sources11, targets11 = np.where(conn11 == 1)  # Get indices where conn[i, j] = 1
             self.AMPA_TC_PY_synapses = []
             self.AMPA_TC_PY_per_PY = [[] for _ in range(self.Npy)]
-            for src, tgt in zip(sources11, targets11):
+            for k, (src, tgt) in enumerate(zip(sources11, targets11)):
                 tc_src_gid = src + self.Npy + self.Ninh
                 py_tgt_gid = tgt
                 if config.pc.gid_exists(py_tgt_gid):
@@ -670,6 +683,7 @@ class Net:
                     syn.tauAMPA = 2
                     syn.area_post = py_cell.dend(0.5).area() * 1e-8
                     self.AMPA_TC_PY_synapses.append(syn)
+                    self.synapse_index.setdefault('AMPA_TC_PY', []).append(k)
                     self.AMPA_TC_PY_per_PY[tgt].append(syn)
                     config.pc.target_var(syn, syn._ref_v_pre, tc_src_gid + gid_offset)
                     # print(f"Process {config.idhost}: Connected TC {tc_src_gid} to PYdr {py_tgt_gid} with AMPA")
@@ -679,7 +693,7 @@ class Net:
             sources12, targets12 = np.where(conn12 == 1)  # Get indices where conn[i, j] = 1
             self.AMPA_TC_IN_synapses = []
             self.AMPA_TC_IN_per_IN = [[] for _ in range(self.Ninh)]
-            for src, tgt in zip(sources12, targets12):
+            for k, (src, tgt) in enumerate(zip(sources12, targets12)):
                 tc_src_gid = src + self.Npy + self.Ninh
                 inh_tgt_gid = tgt + self.Npy
                 if config.pc.gid_exists(inh_tgt_gid):
@@ -692,6 +706,7 @@ class Net:
                     syn.tauAMPA = 2
                     syn.area_post = inh_cell.soma(0.5).area() * 1e-8
                     self.AMPA_TC_IN_synapses.append(syn)
+                    self.synapse_index.setdefault('AMPA_TC_IN', []).append(k)
                     self.AMPA_TC_IN_per_IN[tgt].append(syn)
                     config.pc.target_var(syn, syn._ref_v_pre, tc_src_gid + gid_offset)
                     # print(f"Process {config.idhost}: Connected TC {tc_src_gid} to IN {inh_tgt_gid} with AMPA")
@@ -701,7 +716,7 @@ class Net:
             sources13, targets13 = np.where(conn13 == 1)  # Get indices where conn[i, j] = 1
             self.AMPA_PY_TC_synapses = []
             self.AMPA_PY_TC_per_TC = [[] for _ in range(self.Ntc)]
-            for src, tgt in zip(sources13, targets13):
+            for k, (src, tgt) in enumerate(zip(sources13, targets13)):
                 py_src_gid = src
                 tc_tgt_gid = tgt + self.Npy + self.Ninh
                 if config.pc.gid_exists(tc_tgt_gid):
@@ -714,6 +729,7 @@ class Net:
                     syn.tauAMPA = 2
                     syn.area_post = tc_cell.soma(0.5).area() * 1e-8
                     self.AMPA_PY_TC_synapses.append(syn)
+                    self.synapse_index.setdefault('AMPA_PY_TC', []).append(k)
                     self.AMPA_PY_TC_per_TC[tgt].append(syn)
                     config.pc.target_var(syn, syn._ref_v_pre, py_src_gid + gid_offset)
                     # print(f"Process {config.idhost}: Connected PYso {py_src_gid} to TC {tc_tgt_gid} with AMPA")
@@ -723,7 +739,7 @@ class Net:
             sources14, targets14 = np.where(conn14 == 1)  # Get indices where conn[i, j] = 1
             self.AMPA_PY_RE_synapses = []
             self.AMPA_PY_RE_per_RE = [[] for _ in range(self.Nre)]
-            for src, tgt in zip(sources14, targets14):
+            for k, (src, tgt) in enumerate(zip(sources14, targets14)):
                 py_src_gid = src
                 re_tgt_gid = tgt + self.Npy + self.Ninh + self.Ntc
                 if config.pc.gid_exists(re_tgt_gid):
@@ -736,6 +752,7 @@ class Net:
                     syn.tauAMPA = 2
                     syn.area_post = re_cell.soma(0.5).area() * 1e-8
                     self.AMPA_PY_RE_synapses.append(syn)
+                    self.synapse_index.setdefault('AMPA_PY_RE', []).append(k)
                     self.AMPA_PY_RE_per_RE[tgt].append(syn)
                     config.pc.target_var(syn, syn._ref_v_pre, py_src_gid + gid_offset)
                     # print(f"Process {config.idhost}: Connected PYso {py_src_gid} to RE {re_tgt_gid} with AMPA")

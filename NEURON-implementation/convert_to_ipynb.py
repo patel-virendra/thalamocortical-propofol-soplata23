@@ -1,6 +1,12 @@
 import json
 import os
 
+def make_cell(cell_type, lines):
+    """One notebook cell; the format requires execution_count and outputs in code cells."""
+    if cell_type == 'code':
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": lines}
+    return {"cell_type": cell_type, "metadata": {}, "source": lines}
+
 def py_to_ipynb(py_path, ipynb_path):
     print(f"Converting {os.path.basename(py_path)} to {os.path.basename(ipynb_path)}...")
     
@@ -17,11 +23,7 @@ def py_to_ipynb(py_path, ipynb_path):
         if stripped.startswith("# %%"):
             # Save the accumulated cell if it has content
             if current_cell_lines:
-                cells.append({
-                    "cell_type": current_cell_type,
-                    "metadata": {},
-                    "source": current_cell_lines
-                })
+                cells.append(make_cell(current_cell_type, current_cell_lines))
                 current_cell_lines = []
             
             # Determine type of the new cell
@@ -45,11 +47,7 @@ def py_to_ipynb(py_path, ipynb_path):
                 
     # Save the last cell
     if current_cell_lines:
-        cells.append({
-            "cell_type": current_cell_type,
-            "metadata": {},
-            "source": current_cell_lines
-        })
+        cells.append(make_cell(current_cell_type, current_cell_lines))
         
     # Clean up empty code cells or cells containing only newlines at the boundaries
     final_cells = []

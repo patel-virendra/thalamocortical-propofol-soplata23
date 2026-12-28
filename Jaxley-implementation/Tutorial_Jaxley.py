@@ -252,7 +252,7 @@ class INChannel(Channel):
             f"{p}_gK":  0.009, f"{p}_EK":  -90.0,
             f"{p}_gl":  0.0001025, f"{p}_El": -63.8,
         }
-        self.channel_states = {f"{p}_hNa": 0.7, f"{p}_nK": 0.13}
+        self.channel_states = {f"{p}_hNa": 0.7, f"{p}_nK": 0.13, f"{p}_mNa": 0.0, f"{p}_vOld": 999.0}   # 999 = no step yet
 
     def update_states(self, states, dt, v, params):
         p = self._name
@@ -261,15 +261,20 @@ class INChannel(Channel):
         beta_h  = 5.0 / (1.0 + safe_exp(-(v + 28) / 10))
         alpha_n = 0.05 * _vtrap_neuron(v + 34.0, 10.0)
         beta_n  = 0.625 * safe_exp(-(v + 44) / 80)
-        return {f"{p}_hNa": solve_gate_exponential(hNa, dt, alpha_h, beta_h),
+        # Na activation has no time constant. It is held during the voltage step, as in NEURON: left inside the implicit
+        # step, it makes the solver divide by almost zero near -30 mV. vh is v half a step ahead (second-order accurate).
+        vh = v + 0.5 * jnp.where(states[f"{p}_vOld"] > 900.0, 0.0, v - states[f"{p}_vOld"])
+        alpha_m = 0.5 * _vtrap_neuron(vh + 35.0, 10.0)
+        beta_m  = 20.0 * safe_exp(-(vh + 60) / 18)
+        return {f"{p}_mNa": alpha_m / (alpha_m + beta_m),
+                f"{p}_vOld": v,
+                f"{p}_hNa": solve_gate_exponential(hNa, dt, alpha_h, beta_h),
                 f"{p}_nK":  solve_gate_exponential(nK,  dt, alpha_n, beta_n)}
 
     def compute_current(self, states, v, params):
         p = self._name
         hNa, nK = states[f"{p}_hNa"], states[f"{p}_nK"]
-        alpha_m = 0.5 * _vtrap_neuron(v + 35.0, 10.0)
-        beta_m  = 20.0 * safe_exp(-(v + 60) / 18)
-        minf = alpha_m / (alpha_m + beta_m)
+        minf = states[f"{p}_mNa"]
         iNa   = params[f"{p}_gNa"] * (minf**3) * hNa * (v - params[f"{p}_ENa"])
         iK    = params[f"{p}_gK"]  * (nK**4)   * (v - params[f"{p}_EK"])
         ileak = params[f"{p}_gl"]  * (v - params[f"{p}_El"])
@@ -444,6 +449,8 @@ class PYsoChannel(Channel):
             f"{p}_nK":    0.05,
             f"{p}_hA":    0.1,
             f"{p}_mKS":   0.005,
+            f"{p}_mNa":   0.0,
+            f"{p}_vOld":  999.0,   # no step yet
         }
     def update_states(self, states, dt, v, params):
         p = self._name
@@ -457,7 +464,14 @@ class PYsoChannel(Channel):
         Minf_KS   = 1.0  / (1.0 + safe_exp(-(v + 34.0) / 6.5))
         tauM_KS   = 8.0  / (safe_exp(-(v + 55.0) / 30.0) + safe_exp((v + 55.0) / 30.0))
 
+        # Na activation has no time constant. It is held during the voltage step, as in NEURON: left inside the implicit
+        # step, it makes the solver divide by almost zero near -30 mV. vh is v half a step ahead (second-order accurate).
+        vh = v + 0.5 * jnp.where(states[f"{p}_vOld"] > 900.0, 0.0, v - states[f"{p}_vOld"])
+        alphaM_Na = 0.1  * _vtrap_neuron(vh + 33.0, 10.0)
+        betaM_Na  = 4.0  * safe_exp(-(vh + 53.7) / 12.0)
         return {
+            f"{p}_mNa":   alphaM_Na / (alphaM_Na + betaM_Na),
+            f"{p}_vOld":  v,
             f"{p}_hNa":   solve_gate_exponential(hNa, dt, params[f"{p}_phi_Na"] * alphaH_Na, params[f"{p}_phi_Na"] * betaH_Na),
             f"{p}_nK":    solve_gate_exponential(nK,  dt, params[f"{p}_phi_K"]  * alphaM_K,  params[f"{p}_phi_K"]  * betaM_K),
             f"{p}_hA":    jnp.clip(hA   + dt * params[f"{p}_phi_A"]  * (Hinf_A  - hA)  / params[f"{p}_tauH"], 0.0, 1.0),
@@ -468,9 +482,7 @@ class PYsoChannel(Channel):
         p = self._name
         hNa, nK, hA, mKS = (states[f"{p}_hNa"], states[f"{p}_nK"],
                                        states[f"{p}_hA"],  states[f"{p}_mKS"])
-        alphaM_Na = 0.1  * _vtrap_neuron(v + 33.0, 10.0)
-        betaM_Na  = 4.0  * safe_exp(-(v + 53.7) / 12.0)
-        Minf_Na   = alphaM_Na / (alphaM_Na + betaM_Na)
+        Minf_Na   = states[f"{p}_mNa"]
         Minf_A    = 1.0  / (1.0 + safe_exp(-(v + 50.0) / 20.0))
         iLeak = params[f"{p}_gLeak"] * (v - params[f"{p}_ELeak"])
         iNa   = params[f"{p}_gNa"]   * (Minf_Na**3) * hNa * (v - params[f"{p}_ENa"])
@@ -1229,7 +1241,7 @@ net_struct, _, _, _, _ = build_network()
 # %% [markdown]
 # ## Cell 8: Simulation Seeding, Stimulus Configuration, and Execution
 # 
-# We configure background Poisson noise, apply the user-specified stimulus current, set Random123-equivalent cell initial conditions, and run the Backward Euler numerical integration.
+# We configure background Poisson noise, apply the user-specified stimulus current, set Random123-equivalent cell initial conditions, and run the Crank-Nicolson numerical integration.
 # 
 # ### Stimulus Interface
 # If you want to change the stimulus current:
@@ -1237,6 +1249,7 @@ net_struct, _, _, _, _ = build_network()
 # 2. Modify `config.stim_start` and `config.stim_dur` to control the timing of the stimulus.
 # 3. For custom arbitrary current shapes (e.g., sine waves, ramps, pulses), you can build a numpy array of shape `(n_steps,)` in nA and inject it using `net.cell(gid).branch(b).comp(c).stimulate(custom_array)`.
 
+# %%
 def pregenerate_poisson_spikes(n_cells, rate_hz, duration_ms, base_seed, seed_offset, dt, n_steps):
     """Pregenerate only the integer step indices for Poisson spikes (extremely low memory)."""
     spikes_list = []
@@ -1250,8 +1263,7 @@ def pregenerate_poisson_spikes(n_cells, rate_hz, duration_ms, base_seed, seed_of
         spike_times = spike_times[spike_times < duration_ms]
         
         indices = (spike_times / dt).astype(np.int64)
-        indices = indices[indices < n_steps]
-        spikes_list.append(indices)
+        spikes_list.append(np.unique(indices[indices < n_steps]))
     return spikes_list
 
 
@@ -1280,7 +1292,7 @@ def pad_spike_indices(spikes_list, c_start_step, c_end_step, chunk_steps):
 
 @partial(jax.jit, static_argnums=(4, 5))
 def generate_noise_chunk_jax(indices_padded, zi, decay, weight, chunk_steps, n_cells):
-    """Generate filtered Poisson noise entirely on GPU/CPU using JAX scan and scatter."""
+    """Poisson input conductance (uS) of each cell and time step, on GPU/CPU with JAX scan and scatter."""
     rows = jnp.arange(n_cells)[:, None]
     g = jnp.zeros((n_cells, chunk_steps + 1), dtype=jnp.float32)
     g = g.at[rows, indices_padded].add(weight)
@@ -1291,7 +1303,7 @@ def generate_noise_chunk_jax(indices_padded, zi, decay, weight, chunk_steps, n_c
         return y, y
     
     zf, g_filtered = jax.lax.scan(step_fn, zi, g.T)
-    return g_filtered.T * 68.0, zf
+    return g_filtered.T, zf
 
 
 def set_initial_conditions(net, seed, Npy, Ninh, Ntc, Nre, params):
@@ -1317,6 +1329,7 @@ def set_initial_conditions(net, seed, Npy, Ninh, Ntc, Nre, params):
 
         rd = r(i, 1)
         net.cell(i).branch(1).set("PYdr_CaBuffer", 0.001 + rd.uniform(0, 1) * 0.01)
+        net.cell(i).branch(1).set("v", -68.0 + rd.uniform(0, 1) * 20.0)
 
     # IKNa synapse states
     concNa_vals = []
@@ -1324,7 +1337,7 @@ def set_initial_conditions(net, seed, Npy, Ninh, Ntc, Nre, params):
     for i in range(Npy):
         rn = r(i, 6)
         concNa_vals.append(12.0 + rn.uniform(0, 1) * 3.0)
-        hNa_vals.append(0.7 + rn.uniform(0, 1) * 0.1)
+        hNa_vals.append(0.7 + r(i, 0).uniform(0, 1) * 0.1)   # same as the soma's own hNa
     
     net.IKNa.set("IKNa_concNa", np.array(concNa_vals))
     net.IKNa.set("IKNa_hNa",    np.array(hNa_vals))
@@ -1580,7 +1593,7 @@ from jaxley.integrate import build_init_and_step_fn
 
 # Pre-compile state initialization and step functions
 net.to_jax()
-init_fn, step_fn = build_init_and_step_fn(net, solver="bwd_euler")
+init_fn, step_fn = build_init_and_step_fn(net, solver="crank_nicolson")
 all_states, all_params = init_fn([])
 
 # Extract indices for recording and stimulus
@@ -1595,10 +1608,17 @@ if config.duration < chunk_size_ms:
 chunk_steps = int(chunk_size_ms / dt)
 n_chunks = int(config.duration / chunk_size_ms)
 
+# Reversal potential of the Poisson input, one per driven compartment
+Eext = [config.Eext_PYdr] * config.Npy
+if params['include_thalamus']:
+    Eext += [config.Eext_TC] * config.Ntc + [config.Eext_RE] * config.Nre
+Eext = jnp.asarray(Eext, dtype=jnp.float32)
+
 @jax.jit
-def run_chunk_jitted(states, chunk_stim):
-    def body_fn(state, stim_step):
-        ext_step = {"i": stim_step}
+def run_chunk_jitted(states, chunk_noise, chunk_stim):
+    def body_fn(state, inputs):
+        g_noise, i_stim = inputs                 # conductance (uS) and current (nA) per driven compartment
+        ext_step = {"i": g_noise * (Eext - state["v"][external_inds["i"]]) + i_stim}
         state = step_fn(state, all_params, ext_step, external_inds, dt)
         recs = jnp.asarray([
             state[rec_state][rec_ind]
@@ -1608,7 +1628,7 @@ def run_chunk_jitted(states, chunk_stim):
         state = jax.tree.map(jax.lax.stop_gradient, state)
         return state, recs
 
-    final_state, recordings = jax.lax.scan(body_fn, states, chunk_stim)
+    final_state, recordings = jax.lax.scan(body_fn, states, (chunk_noise, chunk_stim))
     return final_state, recordings
 
 # GC clean up of heavy Network metadata structures to save RAM
@@ -1658,6 +1678,7 @@ if params['include_thalamus']:
 chunk_downsampled_steps = chunk_steps // 10
 total_downsampled_steps = 1 + n_chunks * chunk_downsampled_steps
 
+os.makedirs("results", exist_ok=True)
 temp_file = tempfile.NamedTemporaryFile(dir="results", suffix=".dat", delete=True)
 voltages_memmap = np.memmap(
     temp_file.name,
@@ -1691,7 +1712,7 @@ for chunk in range(n_chunks):
 
     num_stimuli = config.Npy + (config.Ntc + config.Nre if params['include_thalamus'] else 0)
     chunk_stim = jnp.zeros((chunk_steps, num_stimuli), dtype=jnp.float32)
-    chunk_stim = chunk_stim.at[:, 0:config.Npy].set(py_chunk.T)
+    chunk_noise = chunk_stim.at[:, 0:config.Npy].set(py_chunk.T)
 
     # Overlay external stimulus on PY cells if within chunk
     if config.stim_type != 'none':
@@ -1712,11 +1733,11 @@ for chunk in range(n_chunks):
         padded_re = pad_spike_indices(re_spikes, c_start, c_end, chunk_steps)
         re_chunk, zi_re = generate_noise_chunk_jax(padded_re, zi_re, decay_re, weight_re, chunk_steps, config.Nre)
         
-        chunk_stim = chunk_stim.at[:, config.Npy:config.Npy+config.Ntc].set(tc_chunk.T)
-        chunk_stim = chunk_stim.at[:, config.Npy+config.Ntc:config.Npy+config.Ntc+config.Nre].set(re_chunk.T)
+        chunk_noise = chunk_noise.at[:, config.Npy:config.Npy+config.Ntc].set(tc_chunk.T)
+        chunk_noise = chunk_noise.at[:, config.Npy+config.Ntc:config.Npy+config.Ntc+config.Nre].set(re_chunk.T)
 
     # Execute chunk
-    states_carry, chunk_recs = run_chunk_jitted(states_carry, chunk_stim)
+    states_carry, chunk_recs = run_chunk_jitted(states_carry, chunk_noise, chunk_stim)
     
     # Copy chunk recordings to host
     chunk_recs_np = np.array(chunk_recs.T)

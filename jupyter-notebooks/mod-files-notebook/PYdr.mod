@@ -34,6 +34,8 @@ PARAMETER {
 }
 
 ASSIGNED {
+    vold (mV)
+    fresh
     v (mV)
     iLeak      (mA/cm2)
     iNaP       (mA/cm2)
@@ -50,6 +52,7 @@ STATE {
 }
 
 INITIAL {
+    fresh = 1
     CaBuffer = CaBuffer
 }
 
@@ -68,9 +71,15 @@ DERIVATIVE states {
 }
 
 PROCEDURE evaluate_fct(v (mV)) {
-    Minf_NaP = 1 / (1 + exp(-(v + 55.7) / 7.7))
-    Hinf_AR  = 1 / (1 + exp((v + 75) / 4))
-    Minf_HVA = 1 / (1 + exp(-(v + 20) / 9))
+    LOCAL vh
+    : Gates without a time constant are held during the voltage step. vh is v half a step ahead,
+    : which keeps them second-order accurate.
+    if (fresh == 1) { vold = v  fresh = 0 }
+    vh = v + 0.5 * (v - vold)
+    vold = v
+    Minf_NaP = 1 / (1 + exp(-(vh + 55.7) / 7.7))
+    Hinf_AR  = 1 / (1 + exp((vh + 75) / 4))
+    Minf_HVA = 1 / (1 + exp(-(vh + 20) / 9))
 }
 
 :VERBATIM

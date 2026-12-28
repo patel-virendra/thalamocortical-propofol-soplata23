@@ -28,6 +28,8 @@ STATE {
 }
 
 ASSIGNED {
+    vold (mV)
+    fresh
     v (mV)
     iNa (mA/cm2)
     iK (mA/cm2)
@@ -57,13 +59,20 @@ DERIVATIVE states {
 UNITSOFF
 
 INITIAL {
+    fresh = 1
     hNa = hNa
     nK = nK
 }
 
 PROCEDURE evaluate_fct(v(mV)) {
-    alpha_m = 0.5 * (v + 35) / (1 - exp(-(v + 35) / 10))
-    beta_m = 20 * exp(-(v + 60) / 18)
+    LOCAL vh
+    : Gates without a time constant are held during the voltage step. vh is v half a step ahead,
+    : which keeps them second-order accurate.
+    if (fresh == 1) { vold = v  fresh = 0 }
+    vh = v + 0.5 * (v - vold)
+    vold = v
+    alpha_m = 0.5 * (vh + 35) / (1 - exp(-(vh + 35) / 10))
+    beta_m = 20 * exp(-(vh + 60) / 18)
     alpha_h = 0.35 * exp(-(v + 58) / 20)
     beta_h = 5 / (1 + exp(-(v + 28) / 10))
     alpha_n = 0.05 * (v + 34) / (1 - exp(-(v + 34) / 10))

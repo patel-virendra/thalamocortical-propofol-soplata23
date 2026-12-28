@@ -70,6 +70,10 @@ class config:
     tau_RE = 2.0
     Eext_RE = 0.0
     
+    # Short-term synaptic depression
+    deprFactor = 0.9    # each presynaptic spike multiplies the synaptic resource by this
+    tauRes = 400.0      # ms, recovery time constant
+    
     # Simulation control
     duration = 1000.0   # ms - set to 10000 ms for stable oscillations
     stim_type = 'none'  # Options: 'none', 'sync', 'desync'
@@ -201,6 +205,34 @@ plt.show()
 
 # %%
 # Define Cell classes inline for self-containment
+# Random numbers shared with the Brian2 and Jaxley tutorials: the same seed gives the same starting values and noise
+def generator(id1, id2, seed):
+    return np.random.Generator(np.random.Philox(np.random.SeedSequence((int(id1), int(id2), int(seed)))))
+
+
+class Randomizer:
+    """Called like h.Random: normal() takes a variance."""
+    def __init__(self, id1, id2, seed):
+        self.rng = generator(id1, id2, seed)
+
+    def uniform(self, low, high):
+        return self.rng.uniform(low, high)
+
+    def normal(self, mean, variance):
+        return self.rng.normal(mean, variance ** 0.5)
+
+
+# Second key of the Poisson input, one per population
+POISSON_PY, POISSON_TC, POISSON_RE = 1, 2, 3
+
+
+def poisson_times(index, population, rate_hz, duration_ms, seed, dt):
+    """Event times (ms, on the time grid) of the Poisson input of one cell. index counts from 0 within the population."""
+    n = int(rate_hz * duration_ms / 1000.0 * 1.5) + 100
+    t = np.cumsum(generator(index, population, seed).exponential(1000.0 / rate_hz, size=n))
+    return np.unique((t[t < duration_ms] / dt).astype(np.int64)) * dt
+
+
 class Cell(object):
     def __init__(self, gid, randSeed=None):
         self.gid = gid
@@ -288,8 +320,7 @@ class PYCell(Cell):
         self.dend.diam = self.dend.L = 105.5
         self.dend.nseg = 1
 
-        r = h.Random()
-        r.Random123(self.gid, 5, self.randSeed)
+        r = Randomizer(self.gid, 5, self.randSeed)
         G_target_uS = r.normal(1.75, 0.1**2)
 
         r_soma = self.soma.diam / 2.0
@@ -313,18 +344,17 @@ class PYCell(Cell):
 
     def applyPoisson(self):
         rate = config.baseline_PYdr
-        self.ns = h.NetStim()
-        self.ns.interval = 1000.0 / rate
-        self.ns.number = 1e9
-        self.ns.noise = 1
-        self.ns.start = 0
+        self.ns_times = h.Vector(poisson_times(self.gid, POISSON_PY, rate,
+                                               config.duration, self.randSeed, h.dt))
+        self.ns = h.VecStim()
+        self.ns.play(self.ns_times)
 
         self.syn = h.ExpSyn(self.dend(0.5))
         self.syn.e = config.Eext_PYdr
         self.syn.tau = config.tau_PYdr
 
         self.nc = h.NetCon(self.ns, self.syn)
-        self.nc.delay = 0.1
+        self.nc.delay = 0
 
         area_um2 = self.dend.L * np.pi * self.dend.diam
         area_cm2 = area_um2 * 1e-8
@@ -358,18 +388,17 @@ class TCCell(Cell):
 
     def applyPoisson(self):
         rate = config.baseline_TC
-        self.ns = h.NetStim()
-        self.ns.interval = 1000.0 / rate
-        self.ns.number = 1e9
-        self.ns.noise = 1
-        self.ns.start = 0
+        self.ns_times = h.Vector(poisson_times(self.gid - config.Npy - config.Ninh, POISSON_TC, rate,
+                                               config.duration, self.randSeed, h.dt))
+        self.ns = h.VecStim()
+        self.ns.play(self.ns_times)
 
         self.syn = h.ExpSyn(self.soma(0.5))
         self.syn.e = config.Eext_TC
         self.syn.tau = config.tau_TC
 
         self.nc = h.NetCon(self.ns, self.syn)
-        self.nc.delay = 0.1
+        self.nc.delay = 0
 
         area_um2 = self.soma.L * np.pi * self.soma.diam
         area_cm2 = area_um2 * 1e-8
@@ -387,18 +416,17 @@ class RECell(Cell):
 
     def applyPoisson(self):
         rate = config.baseline_RE
-        self.ns = h.NetStim()
-        self.ns.interval = 1000.0 / rate
-        self.ns.number = 1e9
-        self.ns.noise = 1
-        self.ns.start = 0
+        self.ns_times = h.Vector(poisson_times(self.gid - config.Npy - config.Ninh - config.Ntc, POISSON_RE, rate,
+                                               config.duration, self.randSeed, h.dt))
+        self.ns = h.VecStim()
+        self.ns.play(self.ns_times)
 
         self.syn = h.ExpSyn(self.soma(0.5))
         self.syn.e = config.Eext_RE
         self.syn.tau = config.tau_RE
 
         self.nc = h.NetCon(self.ns, self.syn)
-        self.nc.delay = 0.1
+        self.nc.delay = 0
 
         area_um2 = self.soma.L * np.pi * self.soma.diam
         area_cm2 = area_um2 * 1e-8
@@ -513,7 +541,6 @@ for src, tgt in zip(srcs, tgts):
     ampad.Npost = config.Ninh
     ampad.deprFactor = config.deprFactor
     ampad.tauRes = config.tauRes
-    ampad.release_time = config.release_time
     ampad.radius = Radius
     ampad.remove_recurrent_bool = 0
     
@@ -534,7 +561,6 @@ for src, tgt in zip(srcs, tgts):
     nmdad.Npost = config.Ninh
     nmdad.deprFactor = config.deprFactor
     nmdad.tauRes = config.tauRes
-    nmdad.release_time = config.release_time
     nmdad.radius = Radius
     nmdad.remove_recurrent_bool = 0
     
@@ -563,7 +589,6 @@ for src, tgt in zip(srcs, tgts):
     gabaad.Npost = config.Npy
     gabaad.deprFactor = config.deprFactor
     gabaad.tauRes = config.tauRes
-    gabaad.release_time = config.release_time
     gabaad.radius = Radius
     gabaad.remove_recurrent_bool = 0
     gabaad.propoCondMult = config.current_state_params['propoCondMult']
@@ -595,7 +620,6 @@ for src, tgt in zip(srcs, tgts):
     gabaad.Npost = config.Ninh
     gabaad.deprFactor = config.deprFactor
     gabaad.tauRes = config.tauRes
-    gabaad.release_time = config.release_time
     gabaad.radius = Radius
     gabaad.remove_recurrent_bool = 1
     gabaad.propoCondMult = config.current_state_params['propoCondMult']
@@ -793,7 +817,7 @@ if config.current_state_params['include_thalamocortical_connections']:
 # We implement the initialization process, register the `FInitializeHandler` to set randomized initial conditions at `t=0`, and run the simulation.
 # 
 # > [!NOTE]
-# > NEURON uses a global solver (Backward Euler) to advance the entire network.
+# > NEURON uses a global solver (Crank-Nicolson here, `h.secondorder = 2`) to advance the entire network.
 # > We set up vector recording for spike times and cell IDs using NetCon-level recordings.
 
 # %%
@@ -839,9 +863,7 @@ if config.stim_type != 'none':
 
 # 3. Define custom initialization for reproducibility
 def get_randomizer(id1, id2, seed):
-    r = h.Random()
-    r.Random123(id1, id2, seed)
-    return r
+    return Randomizer(id1, id2, seed)
 
 def set_initial_conditions():
     seed = config.randSeed
@@ -911,6 +933,7 @@ def set_initial_conditions():
 
 # Register handler and run
 fih = h.FInitializeHandler(set_initial_conditions)
+h.secondorder = 2  # Crank-Nicolson
 h.finitialize(-68)
 
 duration = config.duration  # ms

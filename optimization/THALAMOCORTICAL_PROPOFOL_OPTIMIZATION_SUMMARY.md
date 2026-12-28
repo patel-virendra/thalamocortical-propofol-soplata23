@@ -1,3 +1,5 @@
+> **Superseded.** This describes the earlier 30 s pipeline. The current design is in `optimization_targets.py` and the "Parameter Optimization" section of the main README.
+
 # Thalamocortical Propofol Model: Unified Optimization Architecture Summary
 **Project:** Thalamocortical Propofol Anesthesia Computational Model (Soplata et al. 2017, 2023)  
 **Location:** `/optimization/THALAMOCORTICAL_PROPOFOL_OPTIMIZATION_SUMMARY.md`  

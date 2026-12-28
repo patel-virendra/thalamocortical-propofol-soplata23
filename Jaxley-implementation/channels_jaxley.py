@@ -42,7 +42,7 @@ class INChannel(Channel):
             f"{p}_gK":  0.009, f"{p}_EK":  -90.0,
             f"{p}_gl":  0.0001025, f"{p}_El": -63.8,
         }
-        self.channel_states = {f"{p}_hNa": 0.7, f"{p}_nK": 0.13}
+        self.channel_states = {f"{p}_hNa": 0.7, f"{p}_nK": 0.13, f"{p}_mNa": 0.0, f"{p}_vOld": 999.0}   # 999 = no step yet
 
     def update_states(self, states, dt, v, params):
         p = self._name
@@ -51,15 +51,20 @@ class INChannel(Channel):
         beta_h  = 5.0 / (1.0 + safe_exp(-(v + 28) / 10))
         alpha_n = 0.05 * _vtrap_neuron(v + 34.0, 10.0)
         beta_n  = 0.625 * safe_exp(-(v + 44) / 80)
-        return {f"{p}_hNa": solve_gate_exponential(hNa, dt, alpha_h, beta_h),
+        # Na activation has no time constant. It is held during the voltage step, as in NEURON: left inside the implicit
+        # step, it makes the solver divide by almost zero near -30 mV. vh is v half a step ahead (second-order accurate).
+        vh = v + 0.5 * jnp.where(states[f"{p}_vOld"] > 900.0, 0.0, v - states[f"{p}_vOld"])
+        alpha_m = 0.5 * _vtrap_neuron(vh + 35.0, 10.0)
+        beta_m  = 20.0 * safe_exp(-(vh + 60) / 18)
+        return {f"{p}_mNa": alpha_m / (alpha_m + beta_m),
+                f"{p}_vOld": v,
+                f"{p}_hNa": solve_gate_exponential(hNa, dt, alpha_h, beta_h),
                 f"{p}_nK":  solve_gate_exponential(nK,  dt, alpha_n, beta_n)}
 
     def compute_current(self, states, v, params):
         p = self._name
         hNa, nK = states[f"{p}_hNa"], states[f"{p}_nK"]
-        alpha_m = 0.5 * _vtrap_neuron(v + 35.0, 10.0)
-        beta_m  = 20.0 * safe_exp(-(v + 60) / 18)
-        minf = alpha_m / (alpha_m + beta_m)
+        minf = states[f"{p}_mNa"]
         iNa   = params[f"{p}_gNa"] * (minf**3) * hNa * (v - params[f"{p}_ENa"])
         iK    = params[f"{p}_gK"]  * (nK**4)   * (v - params[f"{p}_EK"])
         ileak = params[f"{p}_gl"]  * (v - params[f"{p}_El"])
@@ -243,6 +248,8 @@ class PYsoChannel(Channel):
             f"{p}_nK":    0.05,
             f"{p}_hA":    0.1,
             f"{p}_mKS":   0.005,
+            f"{p}_mNa":   0.0,
+            f"{p}_vOld":  999.0,   # no step yet
         }
     def update_states(self, states, dt, v, params):
         p = self._name
@@ -256,7 +263,14 @@ class PYsoChannel(Channel):
         Minf_KS   = 1.0  / (1.0 + safe_exp(-(v + 34.0) / 6.5))
         tauM_KS   = 8.0  / (safe_exp(-(v + 55.0) / 30.0) + safe_exp((v + 55.0) / 30.0))
 
+        # Na activation has no time constant. It is held during the voltage step, as in NEURON: left inside the implicit
+        # step, it makes the solver divide by almost zero near -30 mV. vh is v half a step ahead (second-order accurate).
+        vh = v + 0.5 * jnp.where(states[f"{p}_vOld"] > 900.0, 0.0, v - states[f"{p}_vOld"])
+        alphaM_Na = 0.1  * _vtrap_neuron(vh + 33.0, 10.0)
+        betaM_Na  = 4.0  * safe_exp(-(vh + 53.7) / 12.0)
         return {
+            f"{p}_mNa":   alphaM_Na / (alphaM_Na + betaM_Na),
+            f"{p}_vOld":  v,
             f"{p}_hNa":   solve_gate_exponential(hNa, dt, params[f"{p}_phi_Na"] * alphaH_Na, params[f"{p}_phi_Na"] * betaH_Na),
             f"{p}_nK":    solve_gate_exponential(nK,  dt, params[f"{p}_phi_K"]  * alphaM_K,  params[f"{p}_phi_K"]  * betaM_K),
             f"{p}_hA":    jnp.clip(hA   + dt * params[f"{p}_phi_A"]  * (Hinf_A  - hA)  / params[f"{p}_tauH"], 0.0, 1.0),
@@ -267,9 +281,7 @@ class PYsoChannel(Channel):
         p = self._name
         hNa, nK, hA, mKS = (states[f"{p}_hNa"], states[f"{p}_nK"],
                                        states[f"{p}_hA"],  states[f"{p}_mKS"])
-        alphaM_Na = 0.1  * _vtrap_neuron(v + 33.0, 10.0)
-        betaM_Na  = 4.0  * safe_exp(-(v + 53.7) / 12.0)
-        Minf_Na   = alphaM_Na / (alphaM_Na + betaM_Na)
+        Minf_Na   = states[f"{p}_mNa"]
         Minf_A    = 1.0  / (1.0 + safe_exp(-(v + 50.0) / 20.0))
         iLeak = params[f"{p}_gLeak"] * (v - params[f"{p}_ELeak"])
         iNa   = params[f"{p}_gNa"]   * (Minf_Na**3) * hNa * (v - params[f"{p}_ENa"])
