@@ -1,9 +1,9 @@
 """
 The genetic algorithm, shared by NEURON, Brian2 and Jaxley. Each engine only has to answer one question:
-"here are 48 brains, how bad are they?"
+"here are 48 candidates, how bad are they?"
 
 One noise seed for all candidates and generations. GD cannot live with that (a single seed gives it one lucky or unlucky
-landscape), but a population can: 64 candidates per generation average out the luck that a single gradient has to swallow.
+landscape), but a population can: 48 candidates per generation average out the luck that a single gradient has to swallow.
 The winner still has to prove itself on seeds it has never seen.
 """
 import os
@@ -87,7 +87,8 @@ def add_common_arguments(parser, engine):
 
 
 def evolve(engine, evaluate, args, duration_ms, **settings):
-    """evaluate(population (N, 5) in log10) -> dict of arrays, one value per candidate: 'loss' (nan = failed) and all features."""
+    """evaluate(population (N, 5) in log10) -> dict of arrays, one value per candidate: 'loss' (nan = failed) and all features,
+    plus an optional list 'failures': what went wrong, for run.log."""
     run = RunFolder(args.output or os.path.join(HERE, 'results', f'ga_{engine}_seed{args.seed}'), f'ga_{engine}', dict(
         engine=engine, seed=args.seed, pop_size=args.pop_size, duration_ms=duration_ms, elite=ELITE, polish=(POLISH, POLISH_SIGMA, POLISH_P),
         tournament=TOURNAMENT, crossover=(BLX_ALPHA, CROSSOVER_P), mutation=(MUTATION_P, MUTATION_SIGMA), init_sigma=INIT_SIGMA, **settings), args.resume)
@@ -104,6 +105,8 @@ def evolve(engine, evaluate, args, duration_ms, **settings):
     for gen in range(len(run.steps) + 1, args.generations + 1):
         t0 = time.time()
         f = evaluate(pop)
+        for message in f.pop('failures', []):
+            run.say(message)
         losses = np.where(np.isfinite(f['loss']), f['loss'], np.inf)
         simulations += len(pop)
         ok = np.isfinite(losses)
@@ -143,41 +146,40 @@ def evolve(engine, evaluate, args, duration_ms, **settings):
 
 
 def evaluate_in_processes(pop, simulate, workers):
-    """For engines that run one simulation per process. simulate(index, free_log10) -> features, or None if it failed."""
+    """For engines that run one simulation per process. simulate(index, free_log10) -> features, or the reason (text) if it failed."""
     from concurrent.futures import ThreadPoolExecutor        # threads only wait for subprocesses, so they are all we need
     with ThreadPoolExecutor(workers) as pool:
         results = list(pool.map(simulate, range(len(pop)), pop))
-    template = next((r for r in results if r is not None), None)
-    if template is None:
-        return {'loss': np.full(len(pop), np.nan)}
-    return {k: np.array([r[k] if r is not None else np.full(np.shape(v), np.nan) for r in results]) for k, v in template.items()}
+    failures = [r for r in results if isinstance(r, str)]
+    template = next((r for r in results if not isinstance(r, str)), {'loss': np.nan})
+    f = {k: np.array([np.full(np.shape(v), np.nan) if isinstance(r, str) else r[k] for r in results]) for k, v in template.items()}
+    return dict(f, failures=failures)
 
 
 def run_simulation(command, folder, index, free_log10, duration_ms, seed, timeout_s=3600):
-    """Runs one NEURON or Brian2 simulation as a subprocess and returns its features, or None (with a reason) if it failed."""
+    """Runs one NEURON or Brian2 simulation as a subprocess and returns its features and EEG, or the reason (text) if it failed."""
     import pickle
     import subprocess
     import tempfile
     from features_numpy import loss_and_features
-    from optimization_targets import FREE_NAMES, POPULATIONS
+    from optimization_targets import CHUNK_MS, FREE_NAMES
 
     with tempfile.TemporaryDirectory(prefix='ga_') as tmp:
         output = os.path.join(tmp, 'sim.pkl')
         conductances = [a for name, x in zip(FREE_NAMES, free_log10) for a in (f'--{name}', f'{10.0 ** x:.8e}')]
         try:
-            done = subprocess.run([*command, '--record_voltages', '--duration', f'{duration_ms:.1f}', '--output_file', output,
+            done = subprocess.run([*command, '--record_eeg', '--no_plots', '--duration', f'{duration_ms:.1f}', '--output_file', output,
                                    '--seed', str(seed), *conductances],
                                   cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout_s)
         except subprocess.TimeoutExpired:
-            print(f'      candidate {index}: gave up after {timeout_s} s', flush=True)
-            return None
+            return f'  candidate {index}: gave up after {timeout_s} s'
         if not os.path.exists(output):
-            print(f'      candidate {index} left no output. Its last words:\n' + '\n'.join(done.stderr.strip().split('\n')[-6:]), flush=True)
-            return None
+            return f'  candidate {index} left no output. Its last words:\n' + '\n'.join(done.stderr.strip().split('\n')[-6:])
         with open(output, 'rb') as f:
             data = pickle.load(f)
     sizes = [data['network_params'][name] for name in ('Npy', 'Ninh', 'Ntc', 'Nre')]
     eeg = data['eeg']
-    _, features = loss_and_features(data['spikes']['tVec'], data['spikes']['idVec'], eeg['time'],
-                                    eeg['signal'] if 'signal' in eeg else eeg['eeg'], sizes, duration_ms)
-    return features
+    if len(eeg['signal']) != round(duration_ms / CHUNK_MS):
+        return f"  candidate {index}: {len(eeg['signal'])} EEG samples instead of one per {CHUNK_MS:g} ms"
+    _, features = loss_and_features(data['spikes']['tVec'], data['spikes']['idVec'], eeg['time'], eeg['signal'], sizes, duration_ms)
+    return dict(features, eeg=eeg['signal'])

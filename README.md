@@ -281,7 +281,7 @@ mkdir -p build && cd build
 
 What each build can run:
 
-| Build | `--coreneuron` (CPU) | `--coreneuron --gpu` | plain NEURON / `--record_voltages` | CPU speed |
+| Build | `--coreneuron` (CPU) | `--coreneuron --gpu` | plain NEURON | CPU speed |
 |---|---|---|---|---|
 | 4A (gcc, `MATH_OPT=ON`) | ✅ | ❌ | ✅ | fastest |
 | 4B (nvc/nvc++, `MATH_OPT=OFF`) | ✅ | ✅ | ✅ | slower (no SIMD math optimizations) |
@@ -374,7 +374,7 @@ cd "$PROJECT_ROOT/NEURON-implementation"
 rm -rf x86_64                          # always clean before recompiling
 
 nrnivmodl -coreneuron mod-files        # for --coreneuron / --gpu runs (recommended)
-# nrnivmodl mod-files                  # plain NEURON, required for --record_voltages runs
+# nrnivmodl mod-files                  # plain NEURON only
 ```
 
 A successful build leaves `x86_64/special` and `x86_64/libnrnmech.so`. Re-run this step whenever you edit a `.mod` file, switch between the CoreNEURON and plain build, rebuild NEURON, or switch to an environment with a different NEURON build.
@@ -517,11 +517,11 @@ mpiexec -n 8 nrniv -mpi -python SoplataNet.py --coreneuron --condition propofol_
 # GPU (requires build 4B and a CoreNEURON compile)
 mpiexec -n 1 nrniv -mpi -python SoplataNet.py --coreneuron --gpu --duration 15000
 
-# Voltage traces (plain NEURON only; recompile first with: rm -rf x86_64 && nrnivmodl mod-files)
-mpiexec -n 8 nrniv -mpi -python SoplataNet.py --record_voltages
+# Voltage traces (same CoreNEURON build; with a plain NEURON build, drop --coreneuron)
+mpiexec -n 8 nrniv -mpi -python SoplataNet.py --coreneuron --record_voltages
 ```
 
-NEURON-only flags: `--coreneuron`, `--gpu`, `--gKLeak`. Default seed: 64. The seed sets starting values, noise and connection resistances, whatever the number of MPI ranks. Results are bitwise identical for the same seed and the same number of ranks; a different number changes only the rounding.
+NEURON-only flags: `--coreneuron`, `--gpu`, `--gKLeak`. NEURON and Brian2 also take `--no_plots` and `--record_eeg`, which saves only the spikes and the EEG as 5 ms means (the optimizers use both). Default seed: 64. The seed sets starting values, noise and connection resistances, whatever the number of MPI ranks. Results are bitwise identical for the same seed and the same number of ranks; a different number changes only the rounding.
 
 ### Brian2
 
@@ -646,7 +646,7 @@ python optimize_neuron_ga.py --mpi-procs 2 --coreneuron      # needs compiled me
 python optimize_brian2_ga.py
 ```
 
-For long runs, put `nohup` in front and `> /dev/null 2>&1 &` behind: every run writes its own log. Defaults: seed 23, 25 iterations (GD) or 30 generations of 64 (GA). `--resume` continues an interrupted run exactly where it stopped, and `--help` lists the few other options.
+For long runs, put `nohup` in front and `> /dev/null 2>&1 &` behind: every run writes its own log. Defaults: seed 23, 25 iterations (GD) or 24 generations of 48 (GA). `--resume` continues an interrupted run exactly where it stopped, and `--help` lists the few other options.
 
 Each run gets a folder, `optimization/results/<method>_seed<seed>/` (or `--output DIR`):
 
@@ -656,7 +656,7 @@ Each run gets a folder, `optimization/results/<method>_seed<seed>/` (or `--outpu
 | `progress.csv` | One row per step: loss, seeds in the right state, conductances, rates, waves |
 | `history.pkl` | Everything: each simulation's loss and features, slopes or per-seed gradients, populations, EEG traces |
 | `best.json` | Best point, target by target |
-| `config.json`, `code.zip` | Settings, protocol, targets and loss weights of the run; the scripts that produced it |
+| `config.json`, `code.zip` | Settings, protocol, targets and loss weights of the run; the optimizer and simulator scripts that produced it |
 
 Afterwards:
 
@@ -725,7 +725,7 @@ On the test server we had to bring the concurrency down step by step, from 300 t
 | `ModuleNotFoundError: neuron` or an old pip NEURON is imported | `conda activate anesthesia`; check `echo $PYTHONPATH` contains `$CONDA_PREFIX/lib/python` (Step 4 hooks); `pip uninstall neuron` if a wheel is also installed |
 | `nrnivmodl` cannot find libpython | Run `ls $NMODL_PYLIB`; the file name must match the env's Python version; re-create the activation hook |
 | `argument not a density mechanism name` (or other unknown-mechanism errors) in `SoplataNet.py` | You are not in `NEURON-implementation/`, or `x86_64/` is missing/stale → `rm -rf x86_64 && nrnivmodl -coreneuron mod-files` |
-| `--record_voltages` fails or records nothing | Voltage recording needs plain NEURON: `nrnivmodl mod-files` and run without `--coreneuron`/`--gpu` |
+| `--record_voltages` fails or records nothing | Works with plain NEURON and with `--coreneuron` on the CPU; run without `--gpu` (not tested) |
 | CoreNEURON GPU run fails after code changes | Recompile mechanisms (`nrnivmodl -coreneuron mod-files`); confirm NEURON was built with 4B |
 | `--coreneuron --gpu` fails on a NEURON built with 4A (no GPU support) | You are in the 4A (CPU) environment; `conda activate anesthesia-gpu` and recompile the mechanisms |
 | `analyze_*.py`: "No cached HMM … and no reference simulation found" | Run a baseline `propofol` simulation for that engine first, or pass `--ref` |
@@ -764,8 +764,8 @@ A few non-obvious behaviors encountered during development that may save time fo
 **CVode is incompatible with this model**
 This model drives synapses via both continuous voltage transfer *and* discrete spike events simultaneously, which is an uncommon pattern in NEURON. When `ParallelContext` is active, CVode fails because it cannot synchronize variable-timestep voltage transfers across MPI ranks. CVode was found to work with either continuous *or* discrete transfer alone, but not both combined. Use the fixed `dt` integrator.
 
-**`--record_voltages` and `--coreneuron` are mutually exclusive**
-CoreNEURON is designed for memory efficiency and only transfers spike data back to NEURON. Voltage recording requires the standard NEURON backend. Recompile with `nrnivmodl mod-files` (no `-coreneuron`) and run without the `--coreneuron` flag when voltage traces are needed.
+**`--record_voltages` with `--coreneuron`**
+CoreNEURON silently ignores `Vector.record(ref, Dt)` and only returns recordings made at every time step. With `--coreneuron`, the model therefore records every step and keeps one sample per 0.1 ms after each simulated second (`Net.thinVoltages`). Recording does not change the spikes. Tested on the CPU, not with `--gpu`.
 
 **MPI scaling and optimal core allocation**
 NEURON with MPI provides superior single-simulation performance. Speedup scales roughly linearly with core count until voltage/spike transfer overhead across ranks dominates, typically around 8 cores for this model size. For parameter sweeps, running each simulation on 4-8 cores and distributing jobs across the remaining cores via GNU Parallel is more efficient than saturating all cores on a single run. For example, on a 48-core machine: 11 simultaneous simulations × 4 cores each, with 4 cores reserved for OS buffer activity. Brian2 supports parallelization only via OpenMP, and scaling is poor with increasing thread count for individual simulations. For Brian2 parameter sweeps, omit OpenMP (`--openmp_threads 1`) and use GNU Parallel to distribute single-threaded jobs across all physical cores.

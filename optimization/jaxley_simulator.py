@@ -72,6 +72,7 @@ def _build_env(seed, small):
 
     cfg.Npy, cfg.Ninh, cfg.Ntc, cfg.Nre = (10, 2, 2, 2) if small else (100, 20, 20, 20)
     cfg.N = cfg.Npy + cfg.Ninh + cfg.Ntc + cfg.Nre
+    cfg.randSeed = seed                # draws the soma-dendrite resistances; the config default is another seed
     net, py, inh, tc, re = build_network()
     Npy, Ninh, Ntc, Nre = pops = tuple(len(cells) for cells in (py, inh, tc, re))
     params = cfg.current_state_params.copy()

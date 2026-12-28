@@ -1,5 +1,6 @@
 """Rates, waves, switch time and loss in NumPy/SciPy (NEURON and Brian2 GA): the same numbers as features_jaxley.py,
-computed from exact spike times instead of 5 ms bins."""
+computed from exact spike times instead of 5 ms bins. The EEG comes in 5 ms means, as in Jaxley: another sampling interval
+shifts the slow wave by several percent."""
 import math
 
 import numpy as np

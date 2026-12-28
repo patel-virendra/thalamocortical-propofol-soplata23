@@ -40,6 +40,11 @@ parser.add_argument(
     help='If set, record continuous voltage traces for all cells (large output)'
 )
 parser.add_argument(
+    '--record_eeg', action='store_true',
+    help='Save only the EEG (summed PY dendrite voltage, 5 ms means) next to the spikes: small files, enough for the '
+         'optimizers. Ignored with --record_voltages'
+)
+parser.add_argument(
     '--seed', type=int, default=151,
     help='Random seed for reproducibility across independent trials'
 )
@@ -90,6 +95,10 @@ parser.add_argument(
     '--output_file', type=str, default=None,
     help='Custom path for saving results'
 )
+parser.add_argument(
+    '--no_plots', action='store_true',
+    help='Skip the raster plot (parallel runs would overwrite each other)'
+)
 
 args, _unknown = parser.parse_known_args()
 
@@ -102,6 +111,9 @@ stim_type      = args.stim_type
 stim_start     = args.stim_start   # ms
 stim_dur       = 100.0             # ms  (fixed, not exposed on CLI)
 record_voltages = args.record_voltages
+record_eeg = args.record_eeg and not record_voltages
+eeg_bin = 5.0  # ms, --record_eeg only
+no_plots = args.no_plots
 randSeed       = args.seed
 
 # --- Simulation timing ---

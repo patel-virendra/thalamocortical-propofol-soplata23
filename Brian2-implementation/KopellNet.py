@@ -59,7 +59,8 @@ def main():
     # Analysis pipeline  (mirrors NEURON SoplataNet.py post-run calls)
     # -------------------------------------------------------------------------
     net.printSpikeRates()
-    net.plotRaster(output_dir='results')
+    if not config.no_plots:
+        net.plotRaster(output_dir='results')
 
     # if config.record_voltages:
     #     # Plot a sample voltage trace for the first PYso, IN, TC, and RE cell

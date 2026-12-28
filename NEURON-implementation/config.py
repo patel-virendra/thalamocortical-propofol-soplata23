@@ -19,11 +19,11 @@ parser.add_argument('--record_voltages', action='store_true', help='Flag to reco
 
 # --- NOTE ON --record_voltages FLAG ---
 # This will save the full voltage traces for all cells, which can be very large. 
-# Use with caution, especially for long simulations or large networks. The default is False to save disk space and speed up simulations. Also, 
-# when running with --record_voltages, please do not use --coreneuron or --gpu flags, as voltage recording is not currently supported in those modes.
-# Insted, run with the standard NEURON backend to ensure voltage recording works correctly.
-# Compile all the mod files with standard NEURON before running with --record_voltages, and do not use CoreNEURON or GPU mode for those runs.
+# Use with caution, especially for long simulations or large networks. The default is False to save disk space and speed up simulations.
+# Works with plain NEURON and with --coreneuron on the CPU (see Net.thinVoltages). Not tested with --gpu.
 
+parser.add_argument('--record_eeg', action='store_true', help='Save only the EEG (summed PY dendrite voltage, 5 ms means) next to the spikes: '
+                    'small files, enough for the optimizers. Ignored with --record_voltages')
 parser.add_argument('--coreneuron', action='store_true', help='Flag to run with CoreNEURON')
 parser.add_argument('--gpu', action='store_true', help='Flag to run CoreNEURON on GPU (requires GPU build)')
 parser.add_argument('--duration', type=float, default=30000.0, help='Total simulation duration (ms)')
@@ -41,6 +41,7 @@ parser.add_argument('--gGABAA_IN_PY', type=float, default=None, help='Overrides 
 parser.add_argument('--gAMPA_TC_IN', type=float, default=None, help='Overrides gAMPA_TC_IN')
 parser.add_argument('--gKLeak', type=float, default=None, help='Overrides gKLeak')
 parser.add_argument('--output_file', type=str, default=None, help='Custom path for saving results')
+parser.add_argument('--no_plots', action='store_true', help='Skip the raster plot and the raster text file (parallel runs would overwrite each other)')
 
 # Parse known args so NEURON's internal MPI args don't cause crashes
 args, unknown = parser.parse_known_args()
@@ -50,6 +51,9 @@ stim_type = args.stim_type
 stim_start = args.stim_start
 stim_dur = 100.0 # ms
 record_voltages = args.record_voltages
+record_eeg = args.record_eeg and not record_voltages
+eeg_bin = 5.0  # ms, --record_eeg only
+no_plots = args.no_plots
 
 # Override the global seed with the command line argument
 randSeed = args.seed # randomizer seed for random number generation

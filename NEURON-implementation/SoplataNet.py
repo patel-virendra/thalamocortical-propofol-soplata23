@@ -274,6 +274,10 @@ def onerun(randSeed,Npy,Ninh,Ntc,Nre):
         
         # Run CoreNEURON for this chunk
         config.pc.psolve(next_stop)
+        if config.record_voltages and config.args.coreneuron:
+            net.thinVoltages()
+        elif config.record_eeg:
+            net.addToEEG()
         
         current_time = next_stop
         
@@ -297,17 +301,21 @@ def onerun(randSeed,Npy,Ninh,Ntc,Nre):
     # Only gather distributed voltages if the flag was passed
     if config.record_voltages:
         net.gatherVoltages()
+    elif config.record_eeg:
+        net.gatherEEG()
     
     if config.idhost == 0: 
         # Save raster to file
-        with open(f"raster_nhost={config.nhost}.txt", 'w') as f:
-            for i in range(len(net.tVecAll)):
-                f.write(f"{net.tVecAll[i]:.3f}  {net.idVecAll[i]:.0f}\n")
+        if not config.no_plots:
+            with open(f"raster_nhost={config.nhost}.txt", 'w') as f:
+                for i in range(len(net.tVecAll)):
+                    f.write(f"{net.tVecAll[i]:.3f}  {net.idVecAll[i]:.0f}\n")
         
         # Plotting
         if config.CONDITION != 'tables_propofol':
             if len(net.tVecAll) > 0:
-                net.plotRaster()
+                if not config.no_plots:
+                    net.plotRaster()
                 net.printSpikeRates()
             else:
                 print("No cells spiked.")

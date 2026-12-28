@@ -105,14 +105,22 @@ class Net:
         if self.include_cortex:
             self.PY_spikemon = b2.SpikeMonitor(self.PY_group)
             self.IN_spikemon = b2.SpikeMonitor(self.IN_group)
-            
-            # Record both v_soma and v_dend for the PY group
-            self.PY_monitor = b2.StateMonitor(self.PY_group, ['v_soma', 'v_dend'], record=True, dt=config.record_interval)
-            self.IN_monitor = b2.StateMonitor(self.IN_group, 'v', record=True, dt=config.record_interval)
-            
+
         if self.params['include_thalamus']:
             self.TC_spikemon = b2.SpikeMonitor(self.TC_group, name='TC_spikemon')
             self.RE_spikemon = b2.SpikeMonitor(self.RE_group, name='RE_spikemon')
+
+        if config.record_eeg:
+            if self.include_cortex:
+                self._create_eeg_monitor()
+            return
+
+        if self.include_cortex:
+            # Record both v_soma and v_dend for the PY group
+            self.PY_monitor = b2.StateMonitor(self.PY_group, ['v_soma', 'v_dend'], record=True, dt=config.record_interval)
+            self.IN_monitor = b2.StateMonitor(self.IN_group, 'v', record=True, dt=config.record_interval)
+
+        if self.params['include_thalamus']:
             self.TC_monitor = b2.StateMonitor(self.TC_group, 'v', record=True, dt=config.record_interval, name='TC_monitor')
             self.RE_monitor = b2.StateMonitor(self.RE_group, 'v', record=True, dt=config.record_interval, name='RE_monitor')
 
@@ -147,6 +155,16 @@ class Net:
                 scales[i] = np.random.uniform(-1.0, 1.0)
             self.PY_group.J_ext_scale = scales
 
+    def _create_eeg_monitor(self):
+        """--record_eeg: a running sum of all dendrite voltages over all time steps, read every 5 ms. Its increments are the
+        5 ms sums, so no voltage trace is ever stored."""
+        self.eeg_group = b2.NeuronGroup(1, '''now : volt
+                                              total : volt''', name='eeg_group')
+        self.eeg_synapses = b2.Synapses(self.PY_group, self.eeg_group, 'now_post = v_dend_pre : volt (summed)', name='eeg_synapses')
+        self.eeg_synapses.connect()
+        self.eeg_synapses.summed_updaters['now_post'].when = 'after_groups'     # the voltages at the end of the step
+        self.eeg_group.run_regularly('total += now', when='end')
+        self.eeg_monitor = b2.StateMonitor(self.eeg_group, 'total', record=True, dt=config.eeg_bin * b2.ms, name='eeg_monitor')
 
     def _assemble_network(self):
         """Collect all Brian2 objects into a single Network instance."""
@@ -159,8 +177,11 @@ class Net:
                 self.IAMPA_PYso_IN, self.INMDA_PYso_IN,
                 self.IGABAA_IN_PYso, self.IGABAA_IN_IN,
                 self.PY_spikemon, self.IN_spikemon,
-                self.PY_monitor, self.IN_monitor
             ])
+            if config.record_eeg:
+                objs += [self.eeg_group, self.eeg_synapses, self.eeg_monitor]
+            else:
+                objs += [self.PY_monitor, self.IN_monitor]
 
         if self.params['include_thalamus']:
             objs += [
@@ -170,8 +191,9 @@ class Net:
                 self.IAMPA_TC_RE,   self.IGABAA_RE_RE,
                 self.IGABAA_RE_TC,  self.IGABAB_RE_TC,
                 self.TC_spikemon,   self.RE_spikemon,
-                self.TC_monitor,    self.RE_monitor
             ]
+            if not config.record_eeg:
+                objs += [self.TC_monitor, self.RE_monitor]
 
         if self.params['include_thalamocortical_connections']:
             objs += [
@@ -469,6 +491,11 @@ class Net:
                 'signal': eeg_signal,
             }
             print(' -> Included full voltage arrays and computed EEG proxy.')
+        elif config.record_eeg and self.include_cortex:
+            total = np.append(self.eeg_monitor.total[0] / b2.mV, self.eeg_group.total[0] / b2.mV)
+            eeg = np.diff(total) / (config.eeg_bin * b2.ms / config.time_step)
+            data['eeg'] = {'time': config.eeg_bin * np.arange(len(eeg)), 'signal': eeg.astype(np.float32)}  # time: start of each bin
+            print(' -> Included the EEG (5 ms means).')
         else:
             print(' -> Included minimal raster data only.')
 

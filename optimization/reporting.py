@@ -6,7 +6,7 @@ Everything an optimizer writes down. GA and GD use the same folder layout, so on
     progress.csv    one row per step: loss and every term in it, runs in the right state, conductances, rates, waves
     history.pkl     everything: every simulation's loss and features, slopes or gradients, populations, EEG traces
     best.json       the best point, target by target
-    code.zip        the scripts that produced all this, because 'uncommitted changes' is not a citation
+    code.zip        the optimizer and simulator scripts that produced all this, because 'uncommitted changes' is not a citation
 
 Read them back with load_run(folder). Only the five free conductances appear anywhere: the frozen ones have nothing to say.
 """
@@ -32,6 +32,7 @@ WAVES = ['rms_slow_I', 'rms_slow_C', 'slow_I_slow_C', 'rms_fast_I', 'rms_fast_C'
 STATE = ['switch_s', 'c_fraction', 'n_transitions']
 LOSS_PARTS = ['loss_rate', 'loss_slow', 'loss_fast', 'loss_switch']
 LINE = '=' * 82
+PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 THIN_LINE = '  ' + '-' * 80
 
 
@@ -74,8 +75,9 @@ class RunFolder:
         if not self.steps:
             _write(self.path('config.json'), lambda f: json.dump(self.config, f, indent=2, default=_jsonable))
             with zipfile.ZipFile(self.path('code.zip'), 'w', zipfile.ZIP_DEFLATED) as z:
-                for script in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), '*.py'))):
-                    z.write(script, os.path.basename(script))
+                for pattern in ('optimization/*.py', '*-implementation/*.py', 'NEURON-implementation/mod-files/*.mod'):
+                    for script in sorted(glob.glob(pattern, root_dir=PROJECT)):
+                        z.write(os.path.join(PROJECT, script), script)
 
     def say(self, text=''):
         print(text, flush=True)

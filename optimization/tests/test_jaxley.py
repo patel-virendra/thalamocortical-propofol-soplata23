@@ -42,6 +42,16 @@ def test_noise_packing_keeps_every_event(env):
             column += 1
 
 
+def test_the_seed_draws_the_resistances():
+    """They used to come from the seed in config_jaxley.py, whatever the optimizer asked for."""
+    def coupling(config_seed, seed):
+        jx.cfg.randSeed = config_seed
+        params = jx.build_env(seed, small=True)['base_params']
+        return np.concatenate([np.ravel(x) for x in jax.tree_util.tree_leaves(params['axial_conductances'])])
+    assert np.array_equal(coupling(69, 23), coupling(5, 23), equal_nan=True)
+    assert not np.array_equal(coupling(69, 23), coupling(69, 24), equal_nan=True)
+
+
 def test_parameter_map_round_trip():
     assert np.allclose(jx.to_log10(jx.to_w(FREE_DEFAULTS)), FREE_DEFAULTS, atol=1e-5)
 

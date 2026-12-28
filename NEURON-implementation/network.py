@@ -14,7 +14,7 @@ import numpy as np
 from netcon import netcon_nearest_neighbors
 # import matplotlib.pyplot as pyplot
 h('load_file("stdgui.hoc")') #need this instead of import gui to get the simulation to be reproducible and not give an LFP flatline
-from cells import Cell, PYCell, INCell, TCCell, RECell   
+from cells import RECORD_DT, Cell, PYCell, INCell, TCCell, RECell   
 
 class Net:
     """Creates network with prescribed number of each species of neurons (using parallelContext).
@@ -32,6 +32,9 @@ class Net:
         self.synapse_index = {}
         self.N = Npy+Ninh+Ntc+Nre     # total number of cells in network
         self.cells = []                       # List of Cell objects in the net
+        self.thinned = {}  # voltages recorded with CoreNEURON, see thinVoltages
+        n_bins = int(round(config.duration / config.eeg_bin))
+        self.eeg_sum, self.eeg_steps, self.eeg_time = np.zeros(n_bins), np.zeros(n_bins), None  # --record_eeg, see addToEEG
         self.nclist = []                      # List of NetCon in the net
         self.tVec = h.Vector()                # spike time of all cells on this processor
         self.idVec = h.Vector()               # cell ids of spike times
@@ -191,6 +194,10 @@ class Net:
                 # Setup voltage recording ONLY if the flag is passed
                 if config.record_voltages:
                     cell.setRecording()
+                elif config.record_eeg and gid < self.Npy:
+                    cell.dend_v_vec = h.Vector().record(cell.dend(0.5)._ref_v, *RECORD_DT)
+                    if self.eeg_time is None:
+                        self.eeg_time = h.Vector().record(h._ref_t, *RECORD_DT)
                 
                 # print(f'Created cell {gid} ({type(cell).__name__}) on host {config.idhost} out of {config.nhost}')
                 # print(f'config.pc.gid2cell({gid}): {config.pc.gid2cell(gid)}')
@@ -830,6 +837,46 @@ class Net:
                 self.tVecAll.extend(list(d['tVec']))
                 self.idVecAll.extend(list(d['idVec']))
 
+    def thinVoltages(self):
+        """CoreNEURON records every time step: keep one sample per 0.1 ms and empty the vectors. Call after each psolve."""
+        if not self.cells:
+            return
+        t = self.cells[0].tVec.as_numpy().copy()
+        sample = np.round(t / 0.1)
+        keep = np.abs(t - 0.1 * sample) < 0.25 * config.time_step
+        for cell in self.cells:
+            for name in ('tVec', 'soma_v_vec', 'dend_v_vec'):
+                if hasattr(cell, name):
+                    vec = getattr(cell, name)
+                    self.thinned.setdefault((cell.gid, name), []).append(vec.as_numpy()[keep].astype(np.float32))
+                    vec.resize(0)
+
+    def addToEEG(self):
+        """--record_eeg: add the dendrite voltages since the last call to their 5 ms bins and empty the vectors. Call after each
+        psolve. A bin holds the steps that end in it, (0, 5] ms and so on, as in the Jaxley engine."""
+        if self.eeg_time is None:
+            return
+        bins = np.ceil(self.eeg_time.as_numpy() / config.eeg_bin - 1e-6).astype(int) - 1
+        inside = (bins >= 0) & (bins < len(self.eeg_sum))
+        self.eeg_steps += np.bincount(bins[inside], minlength=len(self.eeg_sum))
+        for cell in self.cells:
+            if cell.gid < self.Npy:
+                self.eeg_sum += np.bincount(bins[inside], cell.dend_v_vec.as_numpy()[inside], minlength=len(self.eeg_sum))
+                cell.dend_v_vec.resize(0)
+        self.eeg_time.resize(0)
+
+    def gatherEEG(self):
+        """Sum the 5 ms EEG means of all nodes on rank 0."""
+        parts = config.pc.py_gather(self.eeg_sum / np.maximum(self.eeg_steps, 1), 0)
+        if config.idhost == 0:
+            self.eeg = np.sum(parts, axis=0).astype(np.float32)
+
+    def recordedTrace(self, cell, name):
+        """One recorded vector of one cell as a float32 array, whichever engine recorded it."""
+        if self.thinned:
+            return np.concatenate(self.thinned[cell.gid, name])
+        return getattr(cell, name).as_numpy().copy().astype(np.float32)
+
     def gatherVoltages(self):
         """Gather voltage traces from all nodes to rank 0."""
         if config.idhost == 0: 
@@ -839,14 +886,14 @@ class Net:
         local_v = {}
         for cell in self.cells:
             # We record SOMA voltage for the primary GID to match Brian2 implementation
-            local_v[cell.gid] = cell.soma_v_vec.as_numpy().copy().astype(np.float32)
+            local_v[cell.gid] = self.recordedTrace(cell, 'soma_v_vec')
             
             # For Pyramidal cells, also record dendrite for EEG computation
             if cell.gid < self.Npy:
-                local_v[f'dend_{cell.gid}'] = cell.dend_v_vec.as_numpy().copy().astype(np.float32)
+                local_v[f'dend_{cell.gid}'] = self.recordedTrace(cell, 'dend_v_vec')
             
         # Get the global time vector, ensuring a safe copy
-        local_t = self.cells[0].tVec.as_numpy().copy().astype(np.float32) if self.cells else np.array([], dtype=np.float32)
+        local_t = self.recordedTrace(self.cells[0], 'tVec') if self.cells else np.array([], dtype=np.float32)
 
         config.pc.barrier()
         # py_gather sends data from all ranks to rank 0
@@ -870,9 +917,6 @@ class Net:
                 
     def gatherLFP(self):
         '''Gather LFP waveforms from all nodes/hosts'''
-        pass
-
-    def gatherEEG(self):
         pass
 
     def plotEEGSpectrogram(self):
@@ -1135,6 +1179,9 @@ class Net:
                     'signal': eeg_signal
                 }
                 print(" -> Included full voltage arrays and computed EEG.")
+            elif config.record_eeg:
+                dataSave['eeg'] = {'time': config.eeg_bin * np.arange(len(self.eeg)), 'signal': self.eeg}  # time: start of each bin
+                print(" -> Included the EEG (5 ms means).")
             else:
                 print(" -> Included minimal raster data only.")
             

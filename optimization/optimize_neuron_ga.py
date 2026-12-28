@@ -6,6 +6,7 @@ Genetic algorithm on the thalamocortical propofol model, NEURON engine: one proc
 Same GA, targets and loss as the other engines. Results: results/ga_neuron_seed<seed>/ (see reporting.py).
 """
 import argparse
+import glob
 import os
 import sys
 
@@ -29,6 +30,8 @@ def main():
     if args.mpi_procs > 1:
         command = ['mpiexec', '--mca', 'btl', 'self,vader', '-n', str(args.mpi_procs), '--bind-to', 'none', *command]
     if args.coreneuron:
+        if not glob.glob(os.path.join(FOLDER, '*', 'libcorenrnmech*')):
+            raise SystemExit('No CoreNEURON mechanisms found. In NEURON-implementation: rm -rf x86_64 && nrnivmodl -coreneuron mod-files')
         command.append('--coreneuron')
 
     def evaluate(pop):

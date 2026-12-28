@@ -3,6 +3,10 @@ from neuron import h
 from random_streams import POISSON_PY, POISSON_RE, POISSON_TC, Randomizer, poisson_times
 import numpy as np
 import matplotlib.pyplot as plt
+
+# Voltages are sampled every 0.1 ms. CoreNEURON ignores recordings with a sampling interval, so there every time step is
+# recorded and Net.thinVoltages throws the surplus away. The EEG of --record_eeg averages over every time step.
+RECORD_DT = () if config.args.coreneuron or config.record_eeg else (0.1,)
 h('load_file("stdgui.hoc")')
 
 class Cell(object):
@@ -69,8 +73,8 @@ class Cell(object):
         """Set up voltage and time recording vectors for the soma."""
         self.soma_v_vec = h.Vector()
         self.tVec = h.Vector()
-        self.soma_v_vec.record(self.soma(0.5)._ref_v, 0.1) # Add 0.1 ms sampling!
-        self.tVec.record(h._ref_t, 0.1)                    # Add 0.1 ms sampling!
+        self.soma_v_vec.record(self.soma(0.5)._ref_v, *RECORD_DT)
+        self.tVec.record(h._ref_t, *RECORD_DT)
 
     def plotTraces(self):
         # Convert NEURON Vectors to NumPy arrays for the soma
@@ -280,7 +284,7 @@ class PYCell(Cell):
         
         # Record from DENDRITE for EEG-relevant voltage traces
         self.dend_v_vec = h.Vector()
-        self.dend_v_vec.record(self.dend(0.5)._ref_v, 0.1)
+        self.dend_v_vec.record(self.dend(0.5)._ref_v, *RECORD_DT)
 
 
 class INCell(Cell):
