@@ -607,7 +607,9 @@ cd "$PROJECT_ROOT"
 python Analysis_Pipeline/analyze_tables.py
 ```
 
-> **Reference run for the HMM:** the HMM is trained on a 30 s `propofol` / `no_stimulus` run from `<engine>/results/data/propofol/no_stimulus/`. By default the scripts use the most recent `sim_data_propofol_*.pkl` there; `--ref <file name>` selects a specific one. So run a baseline simulation first (e.g. `mpiexec -n 8 nrniv -mpi -python SoplataNet.py --coreneuron` in `NEURON-implementation/`). The trained HMM is cached in `<engine>/results/models/hmm_model.pkl` and reused, so both scripts score with the same model. Delete the cache to retrain.
+> **Reference run for the HMM:** the HMM is trained on a 30 s `propofol` / `no_stimulus` run from `<engine>/results/data/propofol/no_stimulus/`. By default the scripts use the most recent `sim_data_propofol_*.pkl` there; `--ref <file name>` selects a specific one. So run a baseline simulation first (e.g. `mpiexec -n 8 nrniv -mpi -python SoplataNet.py --coreneuron` in `NEURON-implementation/`). The trained HMM is cached in `<engine>/results/models/hmm_model.pkl` and reused, so both scripts score with the same model. Delete the cache to retrain. `analyze_tables.py` stops if the cached model was made before the run-length fix or by `analyze_perturbations.py`: delete it and run `analyze_tables.py` first.
+
+> **Scored time:** `analyze_tables.py` scores the whole run, as the original authors did. `--burn_in 5000` leaves out the first 5 s. For runs that are not 30 s long, give the length with `--duration` (ms).
 
 > **Note on automation:** The original DynaSim code generates simulation files but relies on manual scoring of I-state and C-state percentages. Here, both states are scored automatically using an HMM trained and parameter-tuned on a standard propofol simulation from the paper.
 

@@ -40,16 +40,26 @@ WINDOW_MS = 1500.0   # PSD window length; 2 s gives 0.5 Hz freq resolution
 STEP_MS   = 200.0    # Stride between windows; controls temporal resolution
 BIN_MS    = 20.0      # Spike histogram bin width in ms
 
-# Burn-in period to discard from the start of every simulation (ms)
-# Network needs time to settle into its propofol dynamics before scoring
-BURN_IN   = 5000.0
+# Time left out at the start of each scored run (ms). 0 scores the whole run, as the
+# original authors did; use --burn_in 5000 to check the effect of the settling phase.
+BURN_IN   = 0.0
+
+# The HMM is always trained without the first 5 s, whatever --burn_in is, so that
+# both analyses use the same model
+TRAIN_BURN_IN = 5000.0
+
+# Length of a run (ms) when the file does not store it; default of all three simulators
+RUN_LENGTH = 30000.0
+
+# Stored with the HMM. Models saved before the run-length fix do not have it and are refused.
+SCORER_SETTINGS = {'version': 2, 'window_ms': WINDOW_MS, 'step_ms': STEP_MS, 'bin_ms': BIN_MS}
 
 
 # ============================================================
 # STEP 1: FEATURE EXTRACTION
 # ============================================================
 
-def load_spikes(pkl_path, burn_in=BURN_IN):
+def load_spikes(pkl_path, burn_in=BURN_IN, run_length=RUN_LENGTH):
     """
     Load spike data from a simulation pickle file, remove burn-in,
     and return post-burn-in spikes with t=0 at the end of burn-in.
@@ -60,6 +70,8 @@ def load_spikes(pkl_path, burn_in=BURN_IN):
         Path to the simulation .pkl file.
     burn_in : float
         Duration (ms) to discard from the start of the simulation.
+    run_length : float
+        Length (ms) of the simulation, used only if the file does not store it.
 
     Returns
     -------
@@ -69,6 +81,8 @@ def load_spikes(pkl_path, burn_in=BURN_IN):
         Cell IDs corresponding to each spike.
     params : dict
         Network parameters (used for population sizes).
+    scored_ms : float
+        Time (ms) between the end of burn-in and the end of the simulation.
     """
     with open(pkl_path, 'rb') as f:
         data = pickle.load(f)
@@ -76,17 +90,30 @@ def load_spikes(pkl_path, burn_in=BURN_IN):
     spikes = data['spikes']
     params = data['network_params']
 
-    # Shift time axis: t=0 is now the end of the burn-in period
-    tVec  = np.array(spikes['tVec']) - burn_in
+    tVec  = np.array(spikes['tVec'], dtype=float)
     idVec = np.array(spikes['idVec'])
+
+    if params.get('duration') is not None:
+        run_length = float(params['duration'])
+    last = tVec.max() if len(tVec) else 0.0
+    if last > run_length:
+        raise ValueError(f"spikes up to {last:.0f} ms in a run of {run_length:.0f} ms; "
+                         f"give the real length with --duration")
+    if last < run_length - 5000.0:
+        print(f"  [WARN] No spikes after {last:.0f} ms of {run_length:.0f} ms in "
+              f"'{os.path.basename(pkl_path)}': shorter run or silent network?")
+
+    # Shift time axis: t=0 is now the end of the burn-in period
+    tVec = tVec - burn_in
 
     # Discard all spikes that occurred during burn-in
     valid = tVec >= 0
-    return tVec[valid], idVec[valid], params
+    return tVec[valid], idVec[valid], params, run_length - burn_in
 
 
 def build_ratio_series(pkl_path, window_ms=WINDOW_MS,
-                       step_ms=STEP_MS, bin_ms=BIN_MS):
+                       step_ms=STEP_MS, bin_ms=BIN_MS,
+                       burn_in=BURN_IN, run_length=RUN_LENGTH):
     """
     Convert a simulation file into a timeseries of delta/beta spectral
     power ratios using a sliding window Welch PSD.
@@ -101,25 +128,27 @@ def build_ratio_series(pkl_path, window_ms=WINDOW_MS,
         Path to the simulation .pkl file.
     window_ms, step_ms, bin_ms : float
         Window length, stride, and histogram bin width in ms.
+    burn_in, run_length : float
+        See load_spikes. Only windows that lie fully inside the run are used.
 
     Returns
     -------
     ratios : np.ndarray, shape (n_windows,)
-        Delta/beta power ratio for each window.
+        Delta/beta power ratio for each window, NaN if the PY cells are silent in it.
     times : np.ndarray, shape (n_windows,)
         Center time (ms, post-burn-in) of each window.
     """
-    tVec, idVec, params = load_spikes(pkl_path)
+    tVec, idVec, params, scored_ms = load_spikes(pkl_path, burn_in, run_length)
 
     # Isolate cortical pyramidal cells (PY) — the classification signal
     py_end = params['Npy']
     py_t   = tVec[idVec < py_end]
 
     fs       = 1000.0 / bin_ms   # effective sampling rate of spike rate signal
-    max_time = 30000.0  # We analyze up to 30s post-burn-in, matching the original paper's approach
 
     # Bin spikes into a continuous firing rate signal
-    bins      = np.arange(0, max_time + bin_ms, bin_ms)
+    n_bins    = int(scored_ms // bin_ms)   # whole bins inside the run
+    bins      = np.arange(n_bins + 1) * bin_ms
     counts, _ = np.histogram(py_t, bins=bins)
 
     w_bins = int(window_ms / bin_ms)   # window length in bins
@@ -127,8 +156,14 @@ def build_ratio_series(pkl_path, window_ms=WINDOW_MS,
 
     ratios, times = [], []
 
-    for start in range(0, len(counts) - w_bins, s_bins):
+    for start in range(0, n_bins - w_bins + 1, s_bins):
         epoch = counts[start : start + w_bins]
+        times.append(start * bin_ms + window_ms / 2)   # center of window
+
+        # No spikes, no spectrum: neither a C-state nor an I-state ratio
+        if not epoch.any():
+            ratios.append(np.nan)
+            continue
 
         # Welch PSD: nperseg = full window → maximum frequency resolution
         freqs, psd = welch(epoch, fs=fs, nperseg=len(epoch))
@@ -139,10 +174,9 @@ def build_ratio_series(pkl_path, window_ms=WINDOW_MS,
         low_p  = np.trapezoid(psd[lm], freqs[lm])
         high_p = np.trapezoid(psd[hm], freqs[hm])
 
-        # Guard against division by zero in near-silent windows
+        # Guard against division by zero (perfectly even firing)
         ratio = low_p / high_p if high_p > 0 else 100.0
         ratios.append(ratio)
-        times.append(start * bin_ms + window_ms / 2)   # center of window
 
     return np.array(ratios), np.array(times)
 
@@ -172,7 +206,7 @@ def resolve_reference_file(ref_dir, ref_name=None):
     print(f"Using reference simulation: {newest}")
     return newest
 
-def train_hmm(ref_path, cache_path, n_iter=10):
+def train_hmm(ref_path, cache_path, n_iter=10, run_length=RUN_LENGTH):
     """
     Fit a 2-state Gaussian HMM on the ratio timeseries of the reference
     simulation, then cache the result.  On subsequent calls the cache is
@@ -202,10 +236,17 @@ def train_hmm(ref_path, cache_path, n_iter=10):
     """
     if os.path.exists(cache_path):
         print(f"[HMM] Loading cached model from '{cache_path}'")
-        return joblib.load(cache_path)
+        bundle = joblib.load(cache_path)
+        if bundle.get('settings') != SCORER_SETTINGS:
+            raise SystemExit(
+                f"The HMM in '{cache_path}' was not trained with the current scorer settings "
+                f"(models from before the run-length fix may have learned empty windows). "
+                f"Move or delete that file to train a new one.")
+        return bundle
 
     print(f"[HMM] Training on reference file: '{ref_path}'")
-    ratios, _ = build_ratio_series(ref_path)
+    ratios, _ = build_ratio_series(ref_path, burn_in=TRAIN_BURN_IN, run_length=run_length)
+    ratios = ratios[~np.isnan(ratios)]   # silent windows
 
     # Reshape to (n_samples, n_features=1) as required by hmmlearn
     X      = ratios.reshape(-1, 1)
@@ -247,6 +288,7 @@ def train_hmm(ref_path, cache_path, n_iter=10):
         "scaler":        scaler,
         "c_state_label": c_state_label,
         "means":         means,
+        "settings":      SCORER_SETTINGS,
     }
     joblib.dump(bundle, cache_path)
     print(f"[HMM] Model cached to '{cache_path}'\n")
@@ -257,7 +299,7 @@ def train_hmm(ref_path, cache_path, n_iter=10):
 # STEP 3: SCORE A SINGLE FILE
 # ============================================================
 
-def score_file(pkl_path, bundle):
+def score_file(pkl_path, bundle, burn_in=BURN_IN, run_length=RUN_LENGTH):
     """
     Apply the pre-trained (frozen) HMM to one simulation file and
     return the percentage of time classified as C-state.
@@ -271,25 +313,35 @@ def score_file(pkl_path, bundle):
         Path to a simulation .pkl file.
     bundle : dict
         Trained HMM bundle from train_hmm().
+    burn_in, run_length : float
+        See load_spikes.
 
     Returns
     -------
-    float
-        Percentage of windows classified as C-state (0–100),
+    c_percent : float
+        Percentage of all windows classified as C-state (0 to 100),
         or np.nan if the file contains no usable data.
+    silent_percent : float
+        Percentage of all windows without any PY spike. They count as
+        neither state, so the I-state share is 100 - c_percent - silent_percent.
     """
     try:
-        ratios, _ = build_ratio_series(pkl_path)
+        ratios, _ = build_ratio_series(pkl_path, burn_in=burn_in, run_length=run_length)
         if len(ratios) == 0:
-            return np.nan
+            return np.nan, np.nan
 
-        X_sc  = bundle["scaler"].transform(ratios.reshape(-1, 1))
+        silent = np.isnan(ratios)
+        if silent.all():
+            return 0.0, 100.0
+
+        X_sc  = bundle["scaler"].transform(ratios[~silent].reshape(-1, 1))
         seq   = bundle["model"].predict(X_sc)   # Viterbi decoding
-        return (seq == bundle["c_state_label"]).mean() * 100.0
+        n_c   = (seq == bundle["c_state_label"]).sum()
+        return n_c / len(ratios) * 100.0, silent.mean() * 100.0
 
     except Exception as e:
         print(f"  [WARN] Failed to score '{pkl_path}': {e}")
-        return np.nan
+        return np.nan, np.nan
 
 
 # ============================================================
@@ -326,7 +378,7 @@ def parse_filename(fname):
 # STEP 5: GLOB, SCORE IN PARALLEL, GROUP BY PARAMETERS
 # ============================================================
 
-def build_table(glob_pattern, bundle, n_jobs=-1):
+def build_table(glob_pattern, bundle, n_jobs=-1, burn_in=BURN_IN, run_length=RUN_LENGTH):
     """
     Find all simulation files matching glob_pattern, score them in
     parallel, and group C-state percentages by (gTC, gPY) key.
@@ -339,6 +391,8 @@ def build_table(glob_pattern, bundle, n_jobs=-1):
         Trained HMM bundle from train_hmm().
     n_jobs : int
         Number of parallel workers (-1 = all CPU cores).
+    burn_in, run_length : float
+        See load_spikes.
 
     Returns
     -------
@@ -357,13 +411,13 @@ def build_table(glob_pattern, bundle, n_jobs=-1):
 
     # Parallel scoring — each call is independent, no shared state
     raw_scores = joblib.Parallel(n_jobs=n_jobs, verbose=2)(
-        joblib.delayed(score_file)(f, bundle) for f in files
+        joblib.delayed(score_file)(f, bundle, burn_in, run_length) for f in files
     )
 
     groups  = defaultdict(list)
     skipped = 0
 
-    for fpath, score in zip(files, raw_scores):
+    for fpath, (score, silent) in zip(files, raw_scores):
         info = parse_filename(os.path.basename(fpath))
 
         # Skip files with unparseable names or failed scoring
@@ -375,6 +429,9 @@ def build_table(glob_pattern, bundle, n_jobs=-1):
             print(f"  [WARN] NaN score for: '{os.path.basename(fpath)}'")
             skipped += 1
             continue
+
+        if silent > 0:
+            print(f"  [NOTE] PY cells silent in {silent:.0f}% of the windows: '{os.path.basename(fpath)}'")
 
         groups[(info['gTC'], info['gPY'])].append(score)
 
@@ -486,6 +543,11 @@ if __name__ == '__main__':
                         help="Filename of the reference propofol simulation in "
                              "<engine>/results/data/propofol/no_stimulus/. "
                              "Default: the most recent sim_data_propofol_*.pkl there.")
+    parser.add_argument('--burn_in', type=float, default=BURN_IN,
+                        help="Time (ms) left out at the start of each scored run. "
+                             "Default 0: score the whole run, as the original authors did")
+    parser.add_argument('--duration', type=float, default=RUN_LENGTH,
+                        help="Length (ms) of the runs, used for files that do not store it")
     args = parser.parse_args()
 
     # Dynamic paths based on engine choice
@@ -508,14 +570,14 @@ if __name__ == '__main__':
     #    The trained scaler + model are frozen after this step.
     #    All subsequent files are scored using the same boundary.
     # ----------------------------------------------------------
-    bundle = train_hmm(ref_file_path, cache_path=model_cache)
+    bundle = train_hmm(ref_file_path, cache_path=model_cache, run_length=args.duration)
 
     # ----------------------------------------------------------
     # 2. Table 1 — single-axis parameter sweep
     #    70 seeds per (gTC, gPY) row
     # ----------------------------------------------------------
     t1_pattern = os.path.join(table_dir_path, "sim_table1_*.pkl")
-    t1_groups, t1_skipped = build_table(t1_pattern, bundle)
+    t1_groups, t1_skipped = build_table(t1_pattern, bundle, burn_in=args.burn_in, run_length=args.duration)
     print_table1(t1_groups)
 
     # ----------------------------------------------------------
@@ -523,7 +585,7 @@ if __name__ == '__main__':
     #    40 seeds per (gTC, gPY) cell
     # ----------------------------------------------------------
     t2_pattern = os.path.join(table_dir_path, "sim_table2_*.pkl")
-    t2_groups, t2_skipped = build_table(t2_pattern, bundle)
+    t2_groups, t2_skipped = build_table(t2_pattern, bundle, burn_in=args.burn_in, run_length=args.duration)
     print_table2(t2_groups)
 
     # ----------------------------------------------------------
