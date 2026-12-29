@@ -102,7 +102,7 @@ EEG_TARGETS = {
 # Linear in the seconds outside SWITCH_BAND_MS. The squared version let two late seeds shout down the other fourteen.
 SWITCH_WEIGHT = 1.0
 
-TARGET_LOSS = 0.1                    # good enough to stop early
+TARGET_LOSS = 1.0                    # good enough to stop early
 BLOWUP_RMS_MV = 2000.0               # above this the solver has left the building; brains stay below ~1200 mV here
 
 # ---------------------------------------------------------------------------------------------------------------------
