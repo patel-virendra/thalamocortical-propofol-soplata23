@@ -9,7 +9,7 @@ import numpy as np
 import jax
 
 from jaxley_simulator import to_log10
-from optimization_targets import FREE_BOUNDS, FREE_PARAMS, SWITCH_BAND_MS, SWITCH_WEIGHT
+from optimization_targets import FREE_BOUNDS, FREE_PARAMS, SWITCH_BAND_MS
 
 STEP_LOG10 = 0.15                    # +-41%: large enough to be seen above the noise, small enough to stay local
 SEEDS_PER_SIDE = 8
@@ -57,7 +57,9 @@ def timing_slopes(terms, switch_s, X, theta, band=tuple(t / 1000.0 for t in SWIT
 
     Rate, slow, fast: slope between runs that switched at the SAME time. One regression per loss term over all runs: a curve
     in switch time (piecewise linear, knots at the band edges) plus one slope per conductance.
-    Switch: slope of weight * (mean switch time - middle of the band)^2, so it steers the average and ignores stragglers.
+    Switch: the same curves, plus the switch loss itself, say what each switch time costs. The slope of that cost counts every
+    run, so it also pulls in the ones that switch far too early or never. Steering only the mean switch time (until 29 December)
+    left GD stuck where the average was fine and 7 runs in 10 were not.
 
     Why bother: raising TC->PY repairs the fast waves but also delays the switch. Late runs score badly, the two effects
     cancel in the total loss, and GD sits there convinced it has arrived."""
@@ -69,17 +71,17 @@ def timing_slopes(terms, switch_s, X, theta, band=tuple(t / 1000.0 for t in SWIT
     moved = np.abs(D).sum(axis=0) > 0
     one = np.ones(len(t))
 
-    A = np.c_[D, one, t - t.mean(), np.maximum(t - band[0], 0), np.maximum(t - band[1], 0)]
+    curve = np.c_[t - t.mean(), np.maximum(t - band[0], 0), np.maximum(t - band[1], 0)]
+    cost = T[:, 3].copy()                                                     # of switching when it did, per run
     for k in range(3):
-        b, e = _least_squares(A, T[:, k])
+        b, e = _least_squares(np.c_[D, one, curve], T[:, k])
+        cost += curve @ b[-3:]
         slope[k, moved], se[k, moved] = b[:N_FREE][moved], e[:N_FREE][moved]
 
-    b, e = _least_squares(np.c_[D, one], t)
-    seconds_off = b[-1] - 0.5 * (band[0] + band[1])
-    per_log10 = np.where(moved, b[:N_FREE], 0.0)
-    slope[3] = 2 * SWITCH_WEIGHT * seconds_off * per_log10
-    se[3, moved] = (2 * SWITCH_WEIGHT * np.hypot(seconds_off * e[:N_FREE], b[:N_FREE] * e[-1]))[moved]
-    return slope, se, dict(mean=float(b[-1]), se=float(e[-1]), per_log10=per_log10)
+    b, e = _least_squares(np.c_[D, one], cost)
+    slope[3, moved], se[3, moved] = b[:N_FREE][moved], e[:N_FREE][moved]
+    b, e = _least_squares(np.c_[D, one], t)                                   # for the records only
+    return slope, se, dict(mean=float(b[-1]), se=float(e[-1]), per_log10=np.where(moved, b[:N_FREE], 0.0))
 
 
 def combine_terms(slope, se):

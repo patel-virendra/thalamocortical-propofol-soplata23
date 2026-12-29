@@ -3,7 +3,7 @@ Side by side: any number of finished (or still running) optimizations.
 
     python compare_runs.py results/ga_jaxley_seed23 results/gd_forward_seed23
 
-A run's own best loss flatters it, most of all the GA's, which was picked from thousands of tries on one noise seed.
+A run's own best loss flatters it, most of all the GA's, which was picked from hundreds of candidates.
 For a fair verdict put the winners through check_unseen_seeds.py.
 """
 import argparse

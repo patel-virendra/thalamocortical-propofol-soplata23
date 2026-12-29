@@ -84,7 +84,7 @@ def onerun(randSeed,Npy,Ninh,Ntc,Nre):
          
     '''set up custom initialization to set initial values of all cells'''
     def set_initial_conditions(randSeed):
-        if config.idhost == 0: print(f"Initializing network with Global Seed: {randSeed}")
+        if config.idhost == 0: print(f"Initializing network with seed {randSeed}, noise with seed {config.randSeed}")
 
         #loop through all PY cells and set their initial conditions uniquely
         for py_gid in net.py_gidList:
@@ -329,7 +329,7 @@ def onerun(randSeed,Npy,Ninh,Ntc,Nre):
     del net  # free memory
 
 # Run the simulation
-onerun(config.randSeed,config.Npy,config.Ninh,config.Ntc,config.Nre)
+onerun(config.networkSeed,config.Npy,config.Ninh,config.Ntc,config.Nre)
 
 # ==========================================
 # GRACEFUL MPI SHUTDOWN

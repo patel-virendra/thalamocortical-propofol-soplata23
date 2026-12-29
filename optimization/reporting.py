@@ -95,15 +95,15 @@ class RunFolder:
             table.writerows({k: f'{v:.6g}' if isinstance(v, float) else v for k, v in s['summary'].items()} for s in self.steps)
         _write(self.path('progress.csv'), rows)
 
-    def finish(self, status, best_step, best_params, best_loss, best_features):
-        """best_features: one value per feature, from explain() (GA: that run; GD: mean over the seeds at that point)."""
+    def finish(self, status, best_step, best_params, best_loss, best_features, n_seeds=None):
+        """best_features: one value per feature, from explain(), averaged over the n_seeds seeds that point was simulated with."""
         _write(self.path('best.json'), lambda f: json.dump(dict(
             method=self.config['method'], status=status, step=best_step, loss=best_loss, simulations=self.steps[-1]['summary']['simulations'],
             log10=dict(zip(FREE_NAMES, map(float, best_params))),
             times_published=dict(zip(FREE_NAMES, times_published(best_params))),
             targets=feature_rows(best_features), features=best_features), f, indent=2, default=_jsonable))
         self.say(f'\n{LINE}\n{status}. Best point: step {best_step}, loss {best_loss:.2f}\n{THIN_LINE}')
-        self.say(feature_table(best_features, self.config['settings'].get('seeds', 1)))
+        self.say(feature_table(best_features, n_seeds or self.config['settings'].get('seeds', 1)))
         self.say(f'{THIN_LINE}\n{conductance_table(best_params)}\n{LINE}')
         self.say(f'  Saved in {self.folder}')
 

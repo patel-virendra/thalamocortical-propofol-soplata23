@@ -129,7 +129,7 @@ def load_all_data(run_folder):
     for row in best['targets']:
         goal = row['target']
         off = band_violation(row['value'], goal) if isinstance(goal, list) else abs(row['value'] - goal) / goal
-        breakdown.append({'key': row['name'], 'violation': off, 'status': 'PASS' if row['ok'] else 'WARN'})
+        breakdown.append({'key': row['name'], 'violation': off, 'status': 'PASS' if row['share_ok'] >= 0.5 else 'WARN'})
     return {'optimizer': run['config']['method'], 'df': df, 'history': steps, 'archive': archive, 'best_json': {
         'best_params_log10': all_conductances([best['log10'][n] for n in FREE_NAMES]),
         'best_loss': best['loss'], 'info': best['features'], 'features_breakdown': breakdown}}

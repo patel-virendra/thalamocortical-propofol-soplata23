@@ -640,20 +640,20 @@ python optimize_jaxley_gd.py --gpu
 python optimize_jaxley_gd.py --gpu --method backprop
 python optimize_jaxley_gd.py --gpu --method backprop --balance-grads
 
-# Genetic algorithms
+# Genetic algorithms (NEURON and Brian2 run one process per CPU core; --workers N sets another number)
 python optimize_jaxley_ga.py --gpu
-python optimize_neuron_ga.py --mpi-procs 2 --coreneuron      # needs compiled mechanisms
+python optimize_neuron_ga.py --coreneuron                    # needs compiled mechanisms
 python optimize_brian2_ga.py
 ```
 
-For long runs, put `nohup` in front and `> /dev/null 2>&1 &` behind: every run writes its own log. Defaults: seed 23, 25 iterations (GD) or 24 generations of 48 (GA). `--resume` continues an interrupted run exactly where it stopped, and `--help` lists the few other options.
+For long runs, put `nohup` in front and `> /dev/null 2>&1 &` behind: every run writes its own log. Both methods get the same budget by default: 25 steps of 96 simulations on the same 16 noise seeds (23 to 38) and the same network. A GA generation is 24 candidates with 4 seeds each; the next generation takes the next 4 seeds, and surviving candidates are ranked by their average over all seeds so far. `--resume` continues an interrupted run exactly where it stopped, and `--help` lists the few other options.
 
 Each run gets a folder, `optimization/results/<method>_seed<seed>/` (or `--output DIR`):
 
 | File | Content |
 |---|---|
 | `run.log` | Short progress report, one block per iteration or generation |
-| `progress.csv` | One row per step: loss, seeds in the right state, conductances, rates, waves |
+| `progress.csv` | One row per step: loss, seeds in the right state, conductances, rates, waves (GA: of the best candidate so far) |
 | `history.pkl` | Everything: each simulation's loss and features, slopes or per-seed gradients, populations, EEG traces |
 | `best.json` | Best point, target by target |
 | `config.json`, `code.zip` | Settings, protocol, targets and loss weights of the run; the optimizer and simulator scripts that produced it |

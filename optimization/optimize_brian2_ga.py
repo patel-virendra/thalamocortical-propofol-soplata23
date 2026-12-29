@@ -1,5 +1,5 @@
 """
-Genetic algorithm on the thalamocortical propofol model, Brian2 engine: one process per candidate.
+Genetic algorithm on the thalamocortical propofol model, Brian2 engine: one process per simulation.
 
     python optimize_brian2_ga.py --openmp-threads 1
 
@@ -26,8 +26,8 @@ def main():
     workers = args.workers or max(1, (os.cpu_count() or 1) // args.openmp_threads)
     command = [sys.executable, 'KopellNet.py', '--openmp_threads', str(args.openmp_threads)]
 
-    def evaluate(pop):
-        return evaluate_in_processes(pop, lambda i, x: run_simulation(command, FOLDER, i, x, duration, args.seed), workers)
+    def evaluate(points, seeds):
+        return evaluate_in_processes(points, seeds, lambda label, x, seed: run_simulation(command, FOLDER, label, x, duration, seed, args.seed), workers)
 
     evolve('brian2', evaluate, args, duration)
 

@@ -34,6 +34,7 @@ parser.add_argument('--gAMPA_PY_PY', type=float, default=None, help='Overrides g
 parser.add_argument('--gAMPA_TC_PY', type=float, default=None, help='Overrides gAMPA_TC_PY')
 parser.add_argument('--gext', type=float, default=None, help='Overrides background Poisson noise gext_PYdr, gext_TC, and gext_RE')
 parser.add_argument('--seed', type=int, default=64, help='Random seed for independent trials')
+parser.add_argument('--network_seed', type=int, default=None, help='Seed of the resistances and starting values (default: --seed). Fix it to vary only the noise')
 
 # Genetic Algorithm Optimization Overrides
 parser.add_argument('--gAMPA_PY_IN', type=float, default=None, help='Overrides gAMPA_PY_IN')
@@ -57,6 +58,7 @@ no_plots = args.no_plots
 
 # Override the global seed with the command line argument
 randSeed = args.seed # randomizer seed for random number generation
+networkSeed = randSeed if args.network_seed is None else args.network_seed # resistances and starting values
 # ============================================================================
 
 # --- ParallelContext object --- 

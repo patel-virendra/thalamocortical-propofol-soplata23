@@ -240,7 +240,7 @@ def make_PY_group(params):
     
     # --- Exact Random123 Initialization (Type ID: 0) ---
     # Soma Variables
-    draws_soma = get_independent_draws(gids, type_id=0, global_seed=config.randSeed, num_draws=5)
+    draws_soma = get_independent_draws(gids, type_id=0, global_seed=config.networkSeed, num_draws=5)
     group.hNa = 0.7 + 0.1 * draws_soma[0]
     group.nK  = 0.05 + 0.05 * draws_soma[1]
     group.hA  = 0.1 + 0.1 * draws_soma[2]
@@ -249,20 +249,20 @@ def make_PY_group(params):
 
     # --- Exact Random123 Initialization (Type ID: 1) ---
     # Dendrite Variables
-    draws_dend = get_independent_draws(gids, type_id=1, global_seed=config.randSeed, num_draws=2)
+    draws_dend = get_independent_draws(gids, type_id=1, global_seed=config.networkSeed, num_draws=2)
     group.CaBuffer = (0.001 + 0.01 * draws_dend[0]) * uM
     group.v_dend        = (-68 + 20 * draws_dend[1]) * b2.mV
     group.gPoisson_PYdr = 0 * b2.msiemens / b2.cm**2
 
     # --- Exact Random123 Initialization (Type ID: 5) ---
     # Axial Conductance
-    draws_axial = get_independent_draws(gids, type_id=5, global_seed=config.randSeed, dist='normal')
+    draws_axial = get_independent_draws(gids, type_id=5, global_seed=config.networkSeed, dist='normal')
     group.gAxial = (1.75 + 0.1 * draws_axial[0]) * b2.uS # by default, num_draws = 1 in get_independent_draws
     # group.gAxial = 1.75 * b2.uS # (fixed conductance across all the cells)
 
     # --- Exact Random123 Initialization (Type ID: 6) ---
     # IKNa Concentration
-    draws_ikna = get_independent_draws(gids, type_id=6, global_seed=config.randSeed, num_draws=2)
+    draws_ikna = get_independent_draws(gids, type_id=6, global_seed=config.networkSeed, num_draws=2)
     # draws_ikna[0] was for hNa_local in the old architecture, which we no longer need.
     group.concNa = (12.0 + 3.0 * draws_ikna[0]) * b2.mM
 
@@ -333,7 +333,7 @@ def make_IN_group(params):
 
     # --- Exact Random123 Initialization (Type ID: 2) ---
     gids = np.arange(config.Npy, config.Npy + config.Ninh)
-    draws = get_independent_draws(gids, type_id=2, global_seed=config.randSeed, num_draws=3)
+    draws = get_independent_draws(gids, type_id=2, global_seed=config.networkSeed, num_draws=3)
     
     group.hNa_IN = 0.7 + 0.1 * draws[0]
     group.nK_IN  = 0.13 + 0.01 * draws[1]
@@ -455,7 +455,7 @@ def make_TC_group(params):
 
     # --- Exact Random123 Initialization (Type ID: 3) ---
     gids = np.arange(config.Npy + config.Ninh, config.Npy + config.Ninh + config.Ntc)
-    draws = get_independent_draws(gids, type_id=3, global_seed=config.randSeed, num_draws=9)
+    draws = get_independent_draws(gids, type_id=3, global_seed=config.networkSeed, num_draws=9)
 
     group.Ca_TC      = (0.0003 + 0.00001 * draws[0]) * b2.mM
     group.mNa_TC     = 0.00007 + 0.00001 * draws[1]
@@ -566,7 +566,7 @@ def make_RE_group(params):
 
     # --- Exact Random123 Initialization (Type ID: 4) ---
     gids = np.arange(config.Npy + config.Ninh + config.Ntc, config.Npy + config.Ninh + config.Ntc + config.Nre)
-    draws = get_independent_draws(gids, type_id=4, global_seed=config.randSeed, num_draws=6)
+    draws = get_independent_draws(gids, type_id=4, global_seed=config.networkSeed, num_draws=6)
 
     group.mNa_RE = 0.00002 + 0.00001 * draws[0]
     group.hNa_RE = 0.8 + 0.1 * draws[1]

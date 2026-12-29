@@ -150,7 +150,7 @@ class PYCell(Cell):
 
         # --- Calculate Ra to match the old ICOM absolute conductance ---
         # Target conductance: 1.75 µS with ±0.1 µS Gaussian variance
-        r = Randomizer(self.gid, 5, self.randSeed)
+        r = Randomizer(self.gid, 5, config.networkSeed)
         G_target_uS = r.normal(1.75, 0.1**2)  # µS, mean=1.75, var=0.01
         # G_target_uS = 1.75 # (fixed conductance across all the cells)
 

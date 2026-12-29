@@ -7,10 +7,8 @@ Same simulator, noise and loss as optimize_jaxley_gd.py. Results: results/ga_jax
 """
 import argparse
 
-import numpy as np
-
 import jaxley_simulator as jx
-from ga_engine import add_common_arguments, evolve
+from ga_engine import add_common_arguments, evolve, seed_pool
 from optimization_targets import DURATION_MS
 
 
@@ -23,9 +21,9 @@ def main():
     jx.use_device(args.gpu)
     duration = 4000.0 if args.smoke_test else DURATION_MS
     env = jx.build_env(args.seed, small=args.smoke_test)
-    noise = jx.noise_batch(env, duration, [args.seed])
+    noise = jx.noise_batch(env, duration, seed_pool(args))
     simulator = jx.BatchSimulator(env, duration)
-    evolve('jaxley', lambda pop: simulator(pop, noise, np.zeros(len(pop), int)), args, duration)
+    evolve('jaxley', lambda points, seeds: simulator(points, noise, seeds - args.seed), args, duration)
 
 
 if __name__ == '__main__':

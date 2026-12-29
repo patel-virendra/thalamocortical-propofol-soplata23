@@ -1,5 +1,5 @@
 """
-Genetic algorithm on the thalamocortical propofol model, NEURON engine: one process per candidate.
+Genetic algorithm on the thalamocortical propofol model, NEURON engine: one process per simulation.
 
     python optimize_neuron_ga.py --mpi-procs 2 --coreneuron
 
@@ -34,8 +34,8 @@ def main():
             raise SystemExit('No CoreNEURON mechanisms found. In NEURON-implementation: rm -rf x86_64 && nrnivmodl -coreneuron mod-files')
         command.append('--coreneuron')
 
-    def evaluate(pop):
-        return evaluate_in_processes(pop, lambda i, x: run_simulation(command, FOLDER, i, x, duration, args.seed), workers)
+    def evaluate(points, seeds):
+        return evaluate_in_processes(points, seeds, lambda label, x, seed: run_simulation(command, FOLDER, label, x, duration, seed, args.seed), workers)
 
     evolve('neuron', evaluate, args, duration, coreneuron=args.coreneuron)
 

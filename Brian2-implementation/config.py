@@ -49,6 +49,10 @@ parser.add_argument(
     help='Random seed for reproducibility across independent trials'
 )
 parser.add_argument(
+    '--network_seed', type=int, default=None,
+    help='Seed of the resistances and starting values (default: --seed). Fix it to vary only the noise'
+)
+parser.add_argument(
     '--openmp_threads', type=int, default=4,
     help='Number of OpenMP threads for C++ standalone compilation'
 )
@@ -115,6 +119,7 @@ record_eeg = args.record_eeg and not record_voltages
 eeg_bin = 5.0  # ms, --record_eeg only
 no_plots = args.no_plots
 randSeed       = args.seed
+networkSeed    = randSeed if args.network_seed is None else args.network_seed  # resistances and starting values
 
 # --- Simulation timing ---
 duration        = args.duration * b2.ms    # total run time

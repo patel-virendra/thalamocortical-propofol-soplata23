@@ -49,6 +49,19 @@ def test_timing_slopes_see_through_a_delayed_switch():
     assert slope[3, 3] > 0                                       # and the switch term says: it is late, do not delay it further
 
 
+def test_switch_slope_counts_the_stragglers():
+    """Every run is off by 5 s, half of them early and half late: the mean switch time is perfect. PY->IN narrows the spread, so
+    raising it must look good even though the mean does not move."""
+    X, _, moved, side = fg.design(THETA, 16)
+    d = X - THETA
+    sign = np.where(np.arange(len(X)) % 2, 1.0, -1.0)
+    switch = 10.5 + sign * (5 - 8 * d[:, 0])
+    cost = np.maximum(np.maximum(8 - switch, switch - 13), 0)
+    slope, se, timing = fg.timing_slopes(np.stack([0 * cost, 0 * cost, 0 * cost, cost], axis=1), switch, X, THETA)
+    assert timing['mean'] == pytest.approx(10.5, abs=0.3) and abs(timing['per_log10'][0]) < 1
+    assert slope[3, 0] == pytest.approx(-8, abs=0.5) and se[3, 0] < 1
+
+
 def test_unclear_slopes_fade_out():
     slope, se = np.array([[4.0, 4.0]] * 4), np.array([[0.4, 8.0]] * 4)
     used = fg.combine_terms(slope, se)
