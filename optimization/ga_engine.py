@@ -1,10 +1,10 @@
 """
 The genetic algorithm, shared by NEURON, Brian2 and Jaxley. Each engine only has to answer one question:
-"here are 96 simulations, how bad are they?"
+"here are 48 simulations, how bad are they?"
 
-Budget and data match gradient descent: 24 candidates x 4 noise seeds = 96 simulations per generation, 25 generations, and
-the same 16 seeds. All candidates of a generation share 4 seeds; the next generation gets the next 4. Whoever survives is
-scored on new seeds every time and is judged by the average of them all, on the full 16 after four generations.
+Budget and data match gradient descent: 24 candidates x 2 noise seeds = 48 simulations per generation, 25 generations, and
+the same 8 seeds. All candidates of a generation share 2 seeds; the next generation gets the next 2. Whoever survives is
+scored on new seeds every time and is judged by the average of them all, on the full 8 after four generations.
 
 It used to be one seed for everything. The winner scored 1.04 on that seed and 29 on sixteen: with 288 tickets, somebody
 wins the lottery.
@@ -31,7 +31,7 @@ MUTATION_P = 0.50
 MUTATION_SIGMA = {'normal': 0.12, 'stagnating': 0.18, 'stuck': 0.24}
 STAGNATING_AFTER, STUCK_AFTER = 4, 8 # generations without a new best
 RESET_FRACTION = 0.15                # when stuck, this share of the population starts over at random
-SEED_POOL = 16                       # as many as gradient descent uses
+SEED_POOL = 8                        # as many as gradient descent uses
 
 
 def mood(stagnation):
@@ -112,7 +112,7 @@ class Candidate:
 
 
 def seed_spread(candidates):
-    """Typical SD of the loss between the seeds of one candidate. Pooled: four seeds say little about their own spread."""
+    """Typical SD of the loss between the seeds of one candidate. Pooled: two seeds say little about their own spread."""
     variances = [np.nanvar(v, ddof=1) for v in (c.seed_values('loss') for c in candidates) if np.isfinite(v).sum() > 1]
     return float(np.sqrt(np.mean(variances))) if variances else 0.0
 
@@ -120,7 +120,7 @@ def seed_spread(candidates):
 def add_common_arguments(parser, engine):
     parser.add_argument('--generations', type=int, default=25, help='default: 25, as many as gradient descent has iterations')
     parser.add_argument('--pop-size', type=int, default=24, help='default: 24')
-    parser.add_argument('--seeds', type=int, default=4, help=f'noise seeds per candidate and generation, taken in turn from a pool of {SEED_POOL} (default: 4)')
+    parser.add_argument('--seeds', type=int, default=2, help=f'noise seeds per candidate and generation, taken in turn from a pool of {SEED_POOL} (default: 2)')
     parser.add_argument('--seed', type=int, default=DEFAULT_SEED, help=f'first noise seed of the pool, and seed of the network and of the GA itself (default: {DEFAULT_SEED})')
     parser.add_argument('--output', help=f'results folder (default: results/ga_{engine}_seed<seed>)')
     parser.add_argument('--resume', action='store_true', help='continue the run in the results folder')
@@ -128,7 +128,7 @@ def add_common_arguments(parser, engine):
 
 
 def seed_pool(args):
-    """All noise seeds of a run: a whole number of turns, so 16 unless --seeds does not divide it."""
+    """All noise seeds of a run: a whole number of turns, so 8 unless --seeds does not divide it."""
     return list(range(args.seed, args.seed + args.seeds * max(1, SEED_POOL // args.seeds)))
 
 
@@ -177,7 +177,7 @@ def evolve(engine, evaluate, args, duration_ms, **settings):
         if not ok.any():
             raise RuntimeError('No candidate survived half of its seeds.')
 
-        # Rank by mean + one standard error: a good score on 16 seeds beats a slightly better one on 4
+        # Rank by mean + one standard error: a good score on 8 seeds beats a slightly better one on 2
         spread = seed_spread(people)
         ranking = sorted(np.flatnonzero(ok), key=lambda i: people[i].loss + people[i].loss_se(spread))
         previous, elite = champion, []

@@ -633,7 +633,7 @@ These pick the most recent `sim_data_propofol_*.pkl` of each engine and write to
 conda activate anesthesia
 cd "$PROJECT_ROOT/optimization"
 
-# Gradient descent with forward gradients (about 21 min per iteration on an RTX 4050, 6 GB)
+# Gradient descent with forward gradients (about 10 min per iteration on an RTX 4050, 6 GB)
 python optimize_jaxley_gd.py --gpu
 
 # Gradient descent with truncated backpropagation, for comparison
@@ -646,7 +646,7 @@ python optimize_neuron_ga.py --coreneuron                    # needs compiled me
 python optimize_brian2_ga.py
 ```
 
-For long runs, put `nohup` in front and `> /dev/null 2>&1 &` behind: every run writes its own log. Both methods get the same budget by default: 25 steps of 96 simulations on the same 16 noise seeds (23 to 38) and the same network. A GA generation is 24 candidates with 4 seeds each; the next generation takes the next 4 seeds, and surviving candidates are ranked by their average over all seeds so far. `--resume` continues an interrupted run exactly where it stopped, and `--help` lists the few other options.
+For long runs, put `nohup` in front and `> /dev/null 2>&1 &` behind: every run writes its own log. Both methods get the same budget by default: 25 steps of 48 simulations on the same 8 noise seeds (23 to 30) and the same network. A GA generation is 24 candidates with 2 seeds each; the next generation takes the next 2 seeds, and surviving candidates are ranked by their average over all seeds so far. `--resume` continues an interrupted run exactly where it stopped, and `--help` lists the few other options.
 
 Each run gets a folder, `optimization/results/<method>_seed<seed>/` (or `--output DIR`):
 

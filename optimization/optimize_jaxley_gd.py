@@ -25,8 +25,8 @@ SMOKE_TEST_MS = 4000.0
 
 # Per method: learning rate, noise seeds, Adam momentum, and how many standard errors of "worse" trigger a step back.
 DEFAULTS = {
-    'forward':  dict(lr=0.1,  seeds=16, b1=0.5, rollback_se=2.0),      # b1 = 0.9 coasted straight past the minimum
-    'backprop': dict(lr=0.03, seeds=8,  b1=0.9, rollback_se=None),     # its loss noise would trigger a step back every time
+    'forward':  dict(lr=0.1,  seeds=8, b1=0.5, rollback_se=2.0),       # b1 = 0.9 coasted straight past the minimum
+    'backprop': dict(lr=0.03, seeds=8, b1=0.9, rollback_se=None),      # its loss noise would trigger a step back every time
 }
 ADAM_B2 = 0.9                        # short memory: with 0.999 a single gradient spike freezes a conductance for the whole run
 WARMUP = (0.25, 0.625)               # fraction of lr in the first steps, while Adam is still guessing the gradient size
@@ -143,9 +143,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--method', choices=['forward', 'backprop'], default='forward', help='how the gradient is measured (default: forward)')
     p.add_argument('--balance-grads', action='store_true', help='backprop only: rate terms and EEG terms get separate, equally weighted gradients')
-    p.add_argument('--iterations', type=int, default=25, help='default: 25 (forward gradients take about 21 min each on an RTX 4050)')
+    p.add_argument('--iterations', type=int, default=25, help='default: 25 (forward gradients take about 10 min each on an RTX 4050)')
     p.add_argument('--lr', type=float, help='Adam learning rate (default: 0.1 forward, 0.03 backprop)')
-    p.add_argument('--seeds', type=int, help='noise seeds at the current point (default: 16 forward, 8 backprop)')
+    p.add_argument('--seeds', type=int, help='noise seeds at the current point (default: 8)')
     p.add_argument('--seed', type=int, default=DEFAULT_SEED, help=f'first noise seed; the others follow it (default: {DEFAULT_SEED})')
     p.add_argument('--output', help='results folder (default: results/gd_<method>_seed<seed>)')
     p.add_argument('--resume', action='store_true', help='continue the run in the results folder')

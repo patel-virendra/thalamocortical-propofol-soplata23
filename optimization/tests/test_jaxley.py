@@ -57,8 +57,8 @@ def test_parameter_map_round_trip():
 
 
 def test_forward_gradient_is_complete(forward):
-    assert forward['n_planned'] == 88 and np.isfinite(forward['loss']) and np.isfinite(forward['grad_w']).all()
-    assert forward['centre']['eeg'].shape == (8, 400) and forward['details']['runs']['loss'].shape == (88,)
+    assert forward['n_planned'] == 48 and np.isfinite(forward['loss']) and np.isfinite(forward['grad_w']).all()
+    assert forward['centre']['eeg'].shape == (8, 400) and forward['details']['runs']['loss'].shape == (48,)
 
 
 @pytest.fixture(scope='module')

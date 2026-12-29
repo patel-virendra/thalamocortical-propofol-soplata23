@@ -12,8 +12,8 @@ THETA = FREE_DEFAULTS.astype(float)
 
 
 def test_design_pairs_the_seeds():
-    X, seed, moved, side = fg.design(THETA, 16)
-    assert len(X) == 96 and (moved < 0).sum() == 16
+    X, seed, moved, side = fg.design(THETA, 8)
+    assert len(X) == 48 and (moved < 0).sum() == 8
     for p in range(5):
         up, down = (moved == p) & (side == 1), (moved == p) & (side == -1)
         assert np.array_equal(seed[up], seed[down])
@@ -26,9 +26,9 @@ def test_design_respects_the_bounds():
 
 
 def test_plain_slopes_survive_a_blown_up_run():
-    X, seed, moved, side = fg.design(THETA, 16)
+    X, seed, moved, side = fg.design(THETA, 8)
     truth = np.array([3.0, -2.0, 0.0, 5.0, 1.0])
-    loss = (X - THETA) @ truth + np.random.default_rng(0).normal(0, 0.01, 8 + 8)[seed]
+    loss = (X - THETA) @ truth + np.random.default_rng(0).normal(0, 0.01, 8)[seed]
     loss[20] = np.nan
     slope, _ = fg.plain_slopes(loss, X, moved, side)
     assert np.allclose(slope, truth, atol=0.05)
@@ -37,22 +37,26 @@ def test_plain_slopes_survive_a_blown_up_run():
 def test_timing_slopes_see_through_a_delayed_switch():
     """TC->PY improves the fast wave but delays the switch, and a late switch ruins the fast-wave term. In the total the two
     cancel. The timing slopes must still say: raise it."""
-    rng = np.random.default_rng(3)
-    X, _, moved, side = fg.design(THETA, 16)
-    d = X - THETA
-    switch = 12.5 + 10 * d[:, 3] + rng.normal(0, 2, len(X))
-    late = np.maximum(switch - 13, 0)
-    terms = np.stack([np.full(len(X), 10.0) + rng.normal(0, .1, len(X)), 5 + rng.normal(0, .1, len(X)), 8 - 6 * d[:, 3] + 3 * late, late], axis=1)
-    slope, se, timing = fg.timing_slopes(terms, switch, X, THETA)
-    assert slope[2, 3] == pytest.approx(-6, abs=1e-6)
-    assert timing['mean'] == pytest.approx(switch.mean(), abs=0.8) and timing['per_log10'][3] == pytest.approx(10, abs=6)
-    assert slope[3, 3] > 0                                       # and the switch term says: it is late, do not delay it further
+    X, _, moved, side = fg.design(THETA, 8)
+    d, per_log10, switch_slope = X - THETA, [], []
+    for draw in range(100):                                      # one draw of 48 runs says little about the slope of the switch time
+        rng = np.random.default_rng(draw)
+        switch = 12.5 + 10 * d[:, 3] + rng.normal(0, 2, len(X))
+        late = np.maximum(switch - 13, 0)
+        terms = np.stack([np.full(len(X), 10.0) + rng.normal(0, .1, len(X)), 5 + rng.normal(0, .1, len(X)), 8 - 6 * d[:, 3] + 3 * late, late], axis=1)
+        slope, se, timing = fg.timing_slopes(terms, switch, X, THETA)
+        assert slope[2, 3] == pytest.approx(-6, abs=1e-6)
+        assert timing['mean'] == pytest.approx(switch.mean(), abs=0.8)
+        per_log10.append(timing['per_log10'][3])
+        switch_slope.append(slope[3, 3])
+    assert np.mean(per_log10) == pytest.approx(10, abs=1.5)      # standard error 0.5
+    assert np.mean(switch_slope) > 0                             # and the switch term says: it is late, do not delay it further
 
 
 def test_switch_slope_counts_the_stragglers():
     """Every run is off by 5 s, half of them early and half late: the mean switch time is perfect. PY->IN narrows the spread, so
     raising it must look good even though the mean does not move."""
-    X, _, moved, side = fg.design(THETA, 16)
+    X, _, moved, side = fg.design(THETA, 8)
     d = X - THETA
     sign = np.where(np.arange(len(X)) % 2, 1.0, -1.0)
     switch = 10.5 + sign * (5 - 8 * d[:, 0])

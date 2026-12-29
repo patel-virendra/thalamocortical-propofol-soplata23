@@ -22,7 +22,7 @@ def toy_evaluate(pop, seeds):
     return f
 
 
-def args(folder, generations, resume=False, seed=64, pop_size=32, seeds=4):
+def args(folder, generations, resume=False, seed=64, pop_size=32, seeds=2):
     return argparse.Namespace(output=str(folder), seed=seed, pop_size=pop_size, seeds=seeds, generations=generations, resume=resume)
 
 
@@ -36,7 +36,7 @@ def test_improves_and_resumes_exactly(tmp_path):
     best = [s['summary']['best_loss'] for s in a]
     assert best == sorted(best, reverse=True) and best[-1] < 0.3 * best[0]
     assert np.allclose(a[0]['population'][0], FREE_DEFAULTS)
-    assert a[-1]['summary']['simulations'] == 12 * 32 * 4
+    assert a[-1]['summary']['simulations'] == 12 * 32 * 2
 
 
 def test_never_overwrites_or_mixes_runs(tmp_path):
@@ -69,7 +69,7 @@ def test_costs_as_much_as_gradient_descent():
     p = argparse.ArgumentParser()
     ga.add_common_arguments(p, 'toy')
     a, gd_seeds = p.parse_args([]), gd.DEFAULTS['forward']['seeds']
-    assert a.pop_size * a.seeds == gd_seeds + 2 * SEEDS_PER_SIDE * N_FREE == 96
+    assert a.pop_size * a.seeds == gd_seeds + 2 * SEEDS_PER_SIDE * N_FREE == 48
     assert ga.seed_pool(a) == list(range(a.seed, a.seed + gd_seeds))
 
 
@@ -77,25 +77,25 @@ def test_seeds_take_turns_and_the_elite_collects_them(tmp_path):
     seen = []
     ga.evolve('toy', lambda x, s: seen.append((x, s)) or toy_evaluate(x, s), args(tmp_path, 6), 1.0)
     steps = load_run(tmp_path)['steps']
-    assert [s['noise_seeds'] for s in steps] == [list(range(a, a + 4)) for a in (64, 68, 72, 76, 64, 68)]
+    assert [s['noise_seeds'] for s in steps] == [[a, a + 1] for a in (64, 66, 68, 70, 64, 66)]
     x, s = seen[0]
-    assert np.array_equal(s[:8], [64, 65, 66, 67] * 2) and np.array_equal(x[0], x[3]) and not np.array_equal(x[3], x[4])
-    assert (steps[1]['candidates']['n_seeds'][:4] == 8).all() and (steps[1]['candidates']['n_seeds'][5:] == 4).all()
+    assert np.array_equal(s[:4], [64, 65] * 2) and np.array_equal(x[0], x[1]) and not np.array_equal(x[1], x[2])
+    assert (steps[1]['candidates']['n_seeds'][:4] == 4).all() and (steps[1]['candidates']['n_seeds'][5:] == 2).all()
 
 
 def test_a_lucky_candidate_loses_its_crown(tmp_path):
-    """The point that scores best on the first four seeds is terrible on the next four. The solid one must win."""
+    """The point that scores best on the first two seeds is terrible on the next two. The solid one must win."""
     def evaluate(x, seeds):
         f = {k: np.ones(len(x)) for k in reporting.LOSS_PARTS + reporting.RATES + reporting.WAVES + reporting.STATE}
         f['loss'] = np.full(len(x), 60.0) + seeds % 2
-        for point, loss in ((lucky, np.where(seeds < 68, 1.0, 90.0)), (solid, np.full(len(x), 10.0))):
+        for point, loss in ((lucky, np.where(seeds < 66, 1.0, 90.0)), (solid, np.full(len(x), 10.0))):
             f['loss'] = np.where((x == point).all(axis=1), loss, f['loss'])
         return f
     lucky, solid = ga.first_population(32, np.random.RandomState(64))[[5, 9]]
     ga.evolve('toy', evaluate, args(tmp_path, 3), 1.0)
     steps = load_run(tmp_path)['steps']
     assert np.array_equal(steps[0]['params'], lucky) and np.array_equal(steps[1]['params'], solid)
-    assert steps[2]['loss'] == pytest.approx(10) and steps[2]['summary']['runs'] == 12
+    assert steps[2]['loss'] == pytest.approx(10) and steps[2]['summary']['runs'] == 6
 
 
 def test_candidate_needs_half_of_its_seeds():

@@ -12,7 +12,7 @@ from jaxley_simulator import to_log10
 from optimization_targets import FREE_BOUNDS, FREE_PARAMS, SWITCH_BAND_MS
 
 STEP_LOG10 = 0.15                    # +-41%: large enough to be seen above the noise, small enough to stay local
-SEEDS_PER_SIDE = 8
+SEEDS_PER_SIDE = 4
 TERMS = ('rate', 'slow', 'fast', 'switch')
 N_FREE = len(FREE_PARAMS)
 
