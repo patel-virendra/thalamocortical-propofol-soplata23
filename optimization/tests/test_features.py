@@ -75,7 +75,7 @@ def test_feature_table_accounts_for_the_whole_loss(switch_ms):
 
 def test_fast_wave_in_I_counts():
     (good, _), _ = both_losses(fake_brain())
-    for size, off in ((60.0, 0.5), (10.0, 1 / 3)):                          # 50% above 40 mV, a third below 15 mV
+    for size, off in ((60.0, 0.5), (10.0, 0.5)):                            # 50% above 40 mV, half of 20 mV
         for loss, f in both_losses(fake_brain(fast_I=size)):
             g = reporting.explain({k: np.asarray(v, float) for k, v in f.items() if np.ndim(v) == 0})
             assert float(loss) > good + 0.5 and g['off_fast_I'] == pytest.approx(off, abs=0.03) and not g['ok_fast_I']
@@ -95,3 +95,14 @@ def test_band_violation():
         assert float(violation(45.0, (45, 90))) == pytest.approx(0.05, abs=1e-5)
         assert float(violation(22.5, (45, 90))) == pytest.approx(2.05, abs=1e-5)          # one octave down = two half-bands
         assert float(violation(1e-3, (45, 90))) < 9                                       # hopeless, but not infinitely so
+
+
+def test_in_rate_counts_three_times():
+    """The weight is in three places (both feature files and explain), and they must agree."""
+    (_, f), (_, g) = both_losses(fake_brain())
+    rate = lambda f: sum(ot.POPULATION_WEIGHTS[p] * (1.5 * off + off ** 2) for p in ot.POPULATIONS for s in 'IC'
+                         for off in [abs(float(f[f'r_{p.lower()}_{s}']) / ot.TARGET_RATES[f'{p}_{s}'] - 1)])
+    e = reporting.explain({k: np.asarray(v, float) for k, v in g.items() if np.ndim(v) == 0})
+    assert ot.POPULATION_WEIGHTS['IN'] == 3 and rate(g) > 0
+    assert float(f['loss_rate']) == pytest.approx(rate(f), rel=1e-4) and float(g['loss_rate']) == pytest.approx(rate(g), rel=1e-6)
+    assert sum(float(e[f'loss_{p}_{s}']) for p in ot.POPULATIONS for s in 'IC') == pytest.approx(rate(g), rel=1e-6)

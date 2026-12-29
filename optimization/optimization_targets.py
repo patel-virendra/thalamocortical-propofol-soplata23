@@ -83,8 +83,10 @@ TARGET_RATES = {
     'TC_I': 3.23,  'TC_C': 16.22,
     'RE_I': 23.01, 'RE_C': 49.30,
 }
-# Rate loss = I * sum|relative error in I| + C * sum|relative error in C| + squared * sum(relative error)^2
+# Rate loss = sum over the eight rates of  population weight * (state weight * |relative error| + squared * (relative error)^2)
 RATE_WEIGHTS = {'I': 1.5, 'C': 1.5, 'squared': 1.0}
+# IN counts three times: less PY->IN lowers IN but also delays the switch, and with equal weights the two cancelled at 25 Hz.
+POPULATION_WEIGHTS = {'PY': 1.0, 'IN': 3.0, 'TC': 1.0, 'RE': 1.0}
 
 # EEG terms: weight * v^2, where v is the log-scale distance from the band, in half-bandwidths.
 SLOW_BAND_HZ = (0.1, 1.0)
@@ -92,10 +94,10 @@ FAST_BAND_HZ = (8.0, 20.0)
 EEG_TARGETS = {
     #  key             feature           band            weight  label
     'slow_I':     dict(feature='rms_slow_I',    band=(250.0, 450.0), weight=1.5, label='slow wave in I (mV)'),
-    'slow_C':     dict(feature='rms_slow_C',    band=(50.0, 150.0),  weight=1.5, label='slow wave in C (mV)'),
+    'slow_C':     dict(feature='rms_slow_C',    band=(50.0, 100.0),  weight=1.5, label='slow wave in C (mV)'),   # Fig. 3: 86 mV
     'slow_ratio': dict(feature='slow_I_slow_C', band=(2.5, 4.5),     weight=2.0, label='slow wave I/C ratio'),
-    # Fig. 3 shows about 25 mV, but the slow wave covers half the trace: hence the wide band and the modest weight.
-    'fast_I':     dict(feature='rms_fast_I',    band=(15.0, 40.0),   weight=1.5, label='fast wave in I (mV)'),
+    # Fig. 3 shows about 25 mV, but the slow wave covers half the trace: hence the modest weight.
+    'fast_I':     dict(feature='rms_fast_I',    band=(20.0, 40.0),   weight=1.5, label='fast wave in I (mV)'),
     # Weight 5, not 0.5: at 35 mV a polite penalty was politely ignored, and TC->PY never climbed. Band: Fig. 3 (~66 mV).
     'fast_C':     dict(feature='rms_fast_C',    band=(45.0, 90.0),   weight=5.0, label='fast wave in C (mV)'),
 }
@@ -109,7 +111,7 @@ BLOWUP_RMS_MV = 2000.0               # above this the solver has left the buildi
 # 4. State detection and the pass/fail rule. The rule is only for reporting: no optimizer ever sees it.
 # ---------------------------------------------------------------------------------------------------------------------
 STATE_DETECTION = dict(window_size_ms=1500.0, step_size_ms=200.0, gap_threshold_ms=200.0, dwell_time_ms=600.0)
-VERDICT_LIMITS = dict(tc_I_below=10.0, slow_I_above=200.0, tc_C_above=13.0, slow_C_below=150.0, fast_I=(15.0, 40.0), fast_C=(45.0, 90.0))
+VERDICT_LIMITS = dict(tc_I_below=10.0, slow_I_above=200.0, tc_C_above=13.0, slow_C_below=150.0, fast_I=(20.0, 40.0), fast_C=(45.0, 90.0))
 
 
 def verdict(f):

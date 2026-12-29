@@ -24,7 +24,7 @@ import numpy as np
 
 import optimization_targets as targets
 from features_numpy import band_violation
-from optimization_targets import (EEG_TARGETS, FREE_LABELS, FREE_NAMES, POPULATIONS, RATE_WEIGHTS, SWITCH_WEIGHT, TARGET_RATES,
+from optimization_targets import (EEG_TARGETS, FREE_LABELS, FREE_NAMES, POPULATION_WEIGHTS, POPULATIONS, RATE_WEIGHTS, SWITCH_WEIGHT, TARGET_RATES,
                                   times_published, verdict)
 
 RATES = [f'r_{pop.lower()}_{state}' for pop in POPULATIONS for state in ('I', 'C')]
@@ -119,7 +119,7 @@ def describe_problem():
     def git(*args):
         out = subprocess.run(['git', *args], cwd=os.path.dirname(os.path.abspath(__file__)), capture_output=True, text=True)
         return out.stdout.strip() if out.returncode == 0 else 'unknown'
-    keys = ('DURATION_MS', 'I_WINDOW_MS', 'C_WINDOW_MS', 'SWITCH_BAND_MS', 'TARGET_RATES', 'RATE_WEIGHTS', 'EEG_TARGETS',
+    keys = ('DURATION_MS', 'I_WINDOW_MS', 'C_WINDOW_MS', 'SWITCH_BAND_MS', 'TARGET_RATES', 'RATE_WEIGHTS', 'POPULATION_WEIGHTS', 'EEG_TARGETS',
             'SWITCH_WEIGHT', 'TARGET_LOSS', 'STATE_DETECTION', 'VERDICT_LIMITS')
     return dict(problem={k.lower(): getattr(targets, k) for k in keys},
                 conductances=dict(names=FREE_NAMES, published_log10=targets.FREE_DEFAULTS, bounds_log10=targets.FREE_BOUNDS),
@@ -175,7 +175,7 @@ def explain(f):
         x = np.asarray(f[feature], float)
         if key in TARGET_RATES:
             off = np.abs(x - goal) / goal
-            loss, ok = RATE_WEIGHTS[state] * off + RATE_WEIGHTS['squared'] * off ** 2, off <= RATE_OK
+            loss, ok = POPULATION_WEIGHTS[key[:2]] * (RATE_WEIGHTS[state] * off + RATE_WEIGHTS['squared'] * off ** 2), off <= RATE_OK
         else:
             if key == 'switch':
                 loss = np.asarray(f['loss_switch'], float)      # already there, and right for shortened test runs too

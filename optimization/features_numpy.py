@@ -6,7 +6,7 @@ import math
 import numpy as np
 from scipy.signal import butter, sosfiltfilt
 
-from optimization_targets import (EEG_TARGETS, FAST_BAND_HZ, POPULATIONS, RATE_WEIGHTS, SLOW_BAND_HZ, STATE_DETECTION,
+from optimization_targets import (EEG_TARGETS, FAST_BAND_HZ, POPULATION_WEIGHTS, POPULATIONS, RATE_WEIGHTS, SLOW_BAND_HZ, STATE_DETECTION,
                                   SWITCH_WEIGHT, TARGET_RATES, protocol_times)
 from state_detection import detect_states_numpy, switch_time_s
 
@@ -30,7 +30,7 @@ def loss_and_features(spike_times, spike_ids, eeg_time, eeg, pop_sizes, duration
     i0, i1, c0, c1, sw_lo, sw_hi = protocol_times(duration_ms)
     window = {'I': (i0, i1), 'C': (c0, c1)}
     first_id = np.cumsum([0, *pop_sizes])
-    f, errors = {}, {'I': [], 'C': []}
+    f, errors, squared = {}, {'I': 0.0, 'C': 0.0}, 0.0
 
     for state, (start, end) in window.items():
         counts, _ = np.histogram(ids[(times >= start) & (times < end)], bins=first_id - 0.5)
@@ -38,7 +38,9 @@ def loss_and_features(spike_times, spike_ids, eeg_time, eeg, pop_sizes, duration
             target = TARGET_RATES[f'{pop}_{state}']
             rate = counts[k] / (n * (end - start) / 1000.0)
             f[f'r_{pop.lower()}_{state}'] = float(rate)
-            errors[state].append(abs(rate - target) / target)
+            off = abs(rate - target) / target
+            errors[state] += POPULATION_WEIGHTS[pop] * off
+            squared += POPULATION_WEIGHTS[pop] * off ** 2
 
     fs = 1000.0 / (eeg_time[1] - eeg_time[0])
     eeg = eeg - eeg.mean()
@@ -55,8 +57,7 @@ def loss_and_features(spike_times, spike_ids, eeg_time, eeg, pop_sizes, duration
     seconds_off = max(0.0, sw_lo / 1000.0 - f['switch_s'], f['switch_s'] - sw_hi / 1000.0)
 
     v2 = {key: t['weight'] * band_violation(f[t['feature']], t['band']) ** 2 for key, t in EEG_TARGETS.items()}
-    f['loss_rate'] = float(RATE_WEIGHTS['I'] * sum(errors['I']) + RATE_WEIGHTS['C'] * sum(errors['C'])
-                           + RATE_WEIGHTS['squared'] * sum(e ** 2 for e in errors['I'] + errors['C']))
+    f['loss_rate'] = float(RATE_WEIGHTS['I'] * errors['I'] + RATE_WEIGHTS['C'] * errors['C'] + RATE_WEIGHTS['squared'] * squared)
     f['loss_slow'] = v2['slow_I'] + v2['slow_C'] + v2['slow_ratio']
     f['loss_fast'] = v2['fast_I'] + v2['fast_C']
     f['loss_switch'] = SWITCH_WEIGHT * seconds_off

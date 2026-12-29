@@ -3,7 +3,7 @@ import jax
 import jax.numpy as jnp
 from scipy.signal import butter
 
-from optimization_targets import (CHUNK_MS, EEG_TARGETS, FAST_BAND_HZ, POP_SIZES, POPULATIONS, RATE_WEIGHTS, SLOW_BAND_HZ,
+from optimization_targets import (CHUNK_MS, EEG_TARGETS, FAST_BAND_HZ, POP_SIZES, POPULATION_WEIGHTS, POPULATIONS, RATE_WEIGHTS, SLOW_BAND_HZ,
                                   STATE_DETECTION, SWITCH_WEIGHT, TARGET_RATES, protocol_times)
 from state_detection import detect_states_from_chunks_jax, switch_time_s
 
@@ -61,16 +61,16 @@ def make_loss_fn(duration_ms, pop_sizes=POP_SIZES):
     def loss_fn(eeg, counts_for_rates, tc_spikes):
         f = {}
         # Firing rates
-        errors = {'I': [], 'C': []}
+        errors, squared = {'I': 0.0, 'C': 0.0}, 0.0
         for state in ('I', 'C'):
             counts = counts_for_rates[window[state]].sum(axis=0)
             for k, (pop, n) in enumerate(zip(POPULATIONS, pop_sizes)):
                 target = TARGET_RATES[f'{pop}_{state}']
                 rate = counts[k] / (n * seconds[state])
                 f[f'r_{pop.lower()}_{state}'] = rate
-                errors[state].append(jnp.abs(rate - target) / target)
-        abs_I, abs_C = sum(errors['I']), sum(errors['C'])
-        squared = sum(e ** 2 for e in errors['I'] + errors['C'])
+                off = jnp.abs(rate - target) / target
+                errors[state] += POPULATION_WEIGHTS[pop] * off
+                squared += POPULATION_WEIGHTS[pop] * off ** 2
 
         # Slow (0.1-1 Hz) and fast (8-20 Hz) waves
         eeg = eeg - jnp.mean(eeg)
@@ -88,7 +88,7 @@ def make_loss_fn(duration_ms, pop_sizes=POP_SIZES):
 
         # The loss, in four parts that add up to the total
         v2 = {key: t['weight'] * band_violation(f[t['feature']], t['band']) ** 2 for key, t in EEG_TARGETS.items()}
-        f['loss_rate'] = RATE_WEIGHTS['I'] * abs_I + RATE_WEIGHTS['C'] * abs_C + RATE_WEIGHTS['squared'] * squared
+        f['loss_rate'] = RATE_WEIGHTS['I'] * errors['I'] + RATE_WEIGHTS['C'] * errors['C'] + RATE_WEIGHTS['squared'] * squared
         f['loss_slow'] = v2['slow_I'] + v2['slow_C'] + v2['slow_ratio']
         f['loss_fast'] = v2['fast_I'] + v2['fast_C']
         f['loss_switch'] = SWITCH_WEIGHT * seconds_off
