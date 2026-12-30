@@ -134,7 +134,7 @@ _conditions = {
         'gNMDA_PY_PY':  0.00257e-3 * 0.4,
         'gAMPA_PY_IN':  1.0e-3 * 0.4,
         'gNMDA_PY_IN':  0.0025e-3 * 0.4,
-        'gGABAA_IN_PY': 0.1e-3 * 0.4,
+        'gGABAA_IN_PY': 0.1e-3,
         'gAMPA_TC_PY':  0.004e-3,
         'gAMPA_TC_IN':  0.1e-3 * 0.4,
         'gAMPA_PY_TC':  0.4e-3 * 0.4,
