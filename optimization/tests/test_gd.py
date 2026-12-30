@@ -17,7 +17,7 @@ def test_design_pairs_the_seeds():
     for p in range(5):
         up, down = (moved == p) & (side == 1), (moved == p) & (side == -1)
         assert np.array_equal(seed[up], seed[down])
-        assert np.allclose(X[up] - X[down], 0.3 * np.eye(5)[p])
+        assert np.allclose(X[up] - X[down], 2 * fg.STEP_LOG10 * np.eye(5)[p])
 
 
 def test_design_respects_the_bounds():

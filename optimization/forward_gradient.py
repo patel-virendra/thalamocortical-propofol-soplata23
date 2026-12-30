@@ -11,7 +11,7 @@ import jax
 from jaxley_simulator import to_log10
 from optimization_targets import FREE_BOUNDS, FREE_PARAMS, SWITCH_BAND_MS
 
-STEP_LOG10 = 0.15                    # +-41%: large enough to be seen above the noise, small enough to stay local
+STEP_LOG10 = 0.30                    # doubled and halved: large enough to be seen above the noise (0.15 was not, see tune_gd.py)
 SEEDS_PER_SIDE = 4
 TERMS = ('rate', 'slow', 'fast', 'switch')
 N_FREE = len(FREE_PARAMS)
@@ -108,7 +108,7 @@ class ForwardGradient:
 
     def __call__(self, w):
         theta = np.asarray(to_log10(w), dtype=np.float64)
-        X, seed, moved, side = design(theta, self.n_centre)
+        X, seed, moved, side = design(theta, self.n_centre, SEEDS_PER_SIDE, STEP_LOG10)
         runs = self.simulator(X, self.noise, seed)
         terms = np.stack([runs[f'loss_{term}'] for term in TERMS], axis=1)
         slope_terms, se_terms, timing = timing_slopes(terms, runs['switch_s'], X, theta)

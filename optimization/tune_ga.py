@@ -302,18 +302,18 @@ def one_job(job):
     return out['loss'].mean(), best['loss'], right['both'].mean(), right['everything'].mean()
 
 
-def run_all(pool, all_settings, seeds):
+def run_all(pool, all_settings, seeds, job=None):
     """-> array (settings, 4 cases, seeds, 4 results). Every setting gets the same seeds, so they can be compared pair by pair."""
     jobs = [(s, *case, seed) for s in all_settings for case in CASES for seed in seeds]
-    done = pool.map(one_job, jobs, chunksize=8)
+    done = pool.map(job or one_job, jobs, chunksize=8)
     return np.array(done).reshape(len(all_settings), len(CASES), len(seeds), 4)
 
 
-def describe(settings):
-    return ', '.join(f'{k} {v:g}' if not isinstance(v, bool) else f'{k} {v}' for k, v in settings.items() if v != CURRENT[k]) or 'current settings'
+def describe(settings, current=CURRENT):
+    return ', '.join(f'{k} {v:g}' if type(v) in (int, float) else f'{k} {v}' for k, v in settings.items() if v != current[k]) or 'current settings'
 
 
-def report(settings, results, path):
+def report(settings, results, path, current=CURRENT):
     """Settings against the first one, which is the current one. Differences are paired; +- is one standard error."""
     print(f"\n{'true loss of the winner':<62}" + ''.join(f'{name + ", " + start:>28}' for name, start in CASES) + f"\n{'':<62}" + f"{'loss':>12}{'difference':>16}" * len(CASES))
     rows = []
@@ -321,7 +321,7 @@ def report(settings, results, path):
         loss, d = r[:, :, 0], r[:, :, 0] - results[0][:, :, 0]
         root = np.sqrt(loss.shape[1])
         cells = [(loss[k].mean(), loss[k].std(ddof=1) / root, d[k].mean(), d[k].std(ddof=1) / root) for k in range(len(CASES))]
-        print(f'{describe(s)[:61]:<62}' + ''.join(f'{a:12.1f}{c:+9.1f} +- {e:3.1f}' for a, _, c, e in cells))
+        print(f'{describe(s, current)[:61]:<62}' + ''.join(f'{a:12.1f}{c:+9.1f} +- {e:3.1f}' for a, _, c, e in cells))
         rows.append({**s, **{f'{name}_{start}_{q}': v for (name, start), c, x in zip(CASES, cells, r) for q, v in zip(
             ('true_loss', 'se', 'difference', 'difference_se', 'reported_loss', 'both_right', 'everything_right'), (*c, *x[:, 1:].mean(axis=0)))}, 'runs': loss.shape[1]})
     with open(path, 'w', newline='') as out:

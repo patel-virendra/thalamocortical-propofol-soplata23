@@ -31,7 +31,7 @@ SMOKE_TEST_MS = 4000.0
 
 # Per method: learning rate, noise seeds, Adam momentum, and how many standard errors of "worse" trigger a step back.
 DEFAULTS = {
-    'forward':  dict(lr=0.1,  seeds=8, b1=0.5, rollback_se=2.0),       # b1 = 0.9 coasted straight past the minimum
+    'forward':  dict(lr=0.3,  seeds=8, b1=0.5, rollback_se=2.0),       # b1 = 0.9 coasted straight past the minimum
     'backprop': dict(lr=0.03, seeds=8, b1=0.9, rollback_se=None),      # its loss noise would trigger a step back every time
 }
 ADAM_B2 = 0.9                        # short memory: with 0.999 a single gradient spike freezes a conductance for the whole run
@@ -167,7 +167,7 @@ def main():
     p.add_argument('--balance-grads', action='store_true', help='backprop only: rate terms and EEG terms get separate, equally weighted gradients')
     p.add_argument('--iterations', type=int, help=f'default: {STEPS}, or {STEPS - 2} after stage 0 (forward gradients take about 15 min each on an RTX 4050)')
     p.add_argument('--start', choices=STARTS, default='published', help='published values, or the best of 96 random points (default: published)')
-    p.add_argument('--lr', type=float, help='Adam learning rate (default: 0.1 forward, 0.03 backprop)')
+    p.add_argument('--lr', type=float, help='Adam learning rate (default: 0.3 forward, 0.03 backprop)')
     p.add_argument('--seeds', type=int, help='noise seeds at the current point (default: 8)')
     p.add_argument('--seed', type=int, default=DEFAULT_SEED, help=f'first noise seed; the others follow it (default: {DEFAULT_SEED})')
     p.add_argument('--output', help='results folder (default: results/gd_<method>[_random]_seed<seed>)')
