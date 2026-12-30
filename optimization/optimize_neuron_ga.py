@@ -28,7 +28,8 @@ def main():
     workers = args.workers or max(1, (os.cpu_count() or 1) // args.mpi_procs)
     command = [sys.executable, 'SoplataNet.py']
     if args.mpi_procs > 1:
-        command = ['mpiexec', '--mca', 'btl', 'self,vader', '-n', str(args.mpi_procs), '--bind-to', 'none', *command]
+        # nrniv -mpi joins the processes to one simulation. With plain python each of them would run the whole network alone
+        command = ['mpiexec', '--mca', 'btl', 'self,vader', '-n', str(args.mpi_procs), '--bind-to', 'none', 'nrniv', '-mpi', '-python', 'SoplataNet.py']
     if args.coreneuron:
         if not glob.glob(os.path.join(FOLDER, '*', 'libcorenrnmech*')):
             raise SystemExit('No CoreNEURON mechanisms found. In NEURON-implementation: rm -rf x86_64 && nrnivmodl -coreneuron mod-files')
