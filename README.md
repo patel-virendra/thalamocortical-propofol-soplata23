@@ -120,9 +120,8 @@ thalamocortical-propofol-soplata23/          ← PROJECT ROOT (run Analysis_Pipe
 │   ├── generate_qualitative_comparison_figure.py, plot_comparison.py, generate_summary_table.py
 │   ├── state_scorer_comparison.py           # HMM vs TC-gap scorer comparison
 │   ├── parameter_sensitivity.py             # Jaxley gradient-based sensitivity analysis
-│   ├── generate_ga_figures.py               # Optimization convergence / parameter-ID figures
 │   ├── benchmarks/                          # run_benchmarks.py, plot_benchmarks.py, *.json results
-│   └── figures/                             # Output of the cross-framework / GA / benchmark scripts
+│   └── figures/                             # Output of the cross-framework / benchmark scripts
 │
 ├── optimization/                            # Parameter optimization (all engines, one problem definition)
 │   ├── optimize_jaxley_gd.py                # Gradient descent: forward gradients or truncated backprop
@@ -656,7 +655,7 @@ python tune_ga.py ablation
 python tune_ga.py search
 ```
 
-For long runs, put `nohup` in front and `> /dev/null 2>&1 &` behind: every run writes its own log. Both methods can start from the published conductances (default) or from random ones (`--start random`, all engines). Both get the same budget by default: 32 steps of 48 simulations on the same 8 noise seeds (23 to 30) and the same network. A GA generation is 24 candidates with 2 seeds each; the next generation takes the next 2 seeds, and surviving candidates are ranked by their average over all seeds so far. `--resume` continues an interrupted run exactly where it stopped, and `--help` lists the few other options.
+For long runs, put `nohup` in front and `> /dev/null 2>&1 &` behind: every run writes its own log. The GA's last generation is a final exam: the six best candidates of the whole run on all 8 seeds. An interrupted run can be resumed (`--resume`), but a GA that has had its exam cannot be extended, so choose `--generations` before you start. Both methods can start from the published conductances (default) or from random ones (`--start random`, all engines). Both get the same budget by default: 32 steps of 48 simulations on the same 8 noise seeds (23 to 30) and the same network. A GA generation is 24 candidates with 2 seeds each; the next generation takes the next 2 seeds, and surviving candidates are ranked by their average over all seeds so far. `--resume` continues an interrupted run exactly where it stopped, and `--help` lists the few other options.
 
 Each run gets a folder, `optimization/results/<method>[_random]_seed<seed>/` (or `--output DIR`):
 
@@ -673,7 +672,6 @@ Afterwards:
 ```bash
 python compare_runs.py results/ga_jaxley_seed23 results/gd_forward_seed23
 python check_unseen_seeds.py --gpu results/ga_jaxley_seed23 results/gd_forward_seed23
-python ../Analysis_Pipeline/generate_ga_figures.py results/gd_forward_seed23
 python -m pytest tests                                       # about 5 min; the small-network tests are the slow ones
 ```
 

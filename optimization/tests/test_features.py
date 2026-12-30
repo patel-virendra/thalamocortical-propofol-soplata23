@@ -41,7 +41,7 @@ def both_losses(brain):
     return fn.loss_and_features(times, ids, t, eeg, SIZES, DURATION), fj.make_loss_fn(DURATION)(jnp.asarray(eeg, jnp.float32), jnp.asarray(counts), jnp.asarray(counts[:, 2]))
 
 
-@pytest.mark.parametrize('switch_ms', [6000.0, 10500.0, 16000.0])
+@pytest.mark.parametrize('switch_ms', [4500.0, 10500.0, 22000.0])
 def test_numpy_and_jax_agree(switch_ms):
     (a, fa), (b, fb) = both_losses(fake_brain(switch_ms))
     # Exact spike times and 5 ms bins may place the switch one detector step (0.2 s) apart
@@ -54,9 +54,9 @@ def test_numpy_and_jax_agree(switch_ms):
 
 def test_perfect_patient_passes_and_late_switch_costs():
     (good, f), _ = both_losses(fake_brain())
-    assert good < 1.5 and ot.verdict(f)['everything'] and 8 <= f['switch_s'] <= 13
-    (late, g), _ = both_losses(fake_brain(16000.0))
-    assert g['loss_switch'] == pytest.approx(g['switch_s'] - 13.0) and late > good
+    assert good < 1.5 and ot.verdict(f)['everything'] and 6 <= f['switch_s'] <= 21
+    (late, g), _ = both_losses(fake_brain(23000.0))
+    assert g['loss_switch'] == pytest.approx(g['switch_s'] - 21.0) and late > good
 
 
 def test_loss_is_the_sum_of_its_parts():
@@ -64,7 +64,7 @@ def test_loss_is_the_sum_of_its_parts():
         assert float(f['loss']) == pytest.approx(sum(float(f[k]) for k in ('loss_rate', 'loss_slow', 'loss_fast', 'loss_switch')), rel=1e-5)
 
 
-@pytest.mark.parametrize('switch_ms', [6000.0, 10500.0, 16000.0])
+@pytest.mark.parametrize('switch_ms', [4500.0, 10500.0, 22000.0])
 def test_feature_table_accounts_for_the_whole_loss(switch_ms):
     for _, f in both_losses(fake_brain(switch_ms)):
         g = reporting.explain({k: np.asarray(v, float) for k, v in f.items() if np.ndim(v) == 0})

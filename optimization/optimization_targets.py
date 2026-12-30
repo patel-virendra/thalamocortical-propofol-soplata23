@@ -35,6 +35,16 @@ FREE_LABELS = ['PY->IN', 'IN->PY', 'TC->IN', 'TC->PY', 'PY->PY']
 FREE_DEFAULTS = PARAM_DEFAULTS[FREE_PARAMS]
 FREE_BOUNDS = PARAM_BOUNDS[FREE_PARAMS]
 
+# Both optimizers can start from the published values or from random ones. Random values are uniform in log10 over the middle
+# 80% of each range: gradient descent moves in small steps near a bound, and would spend its budget on leaving the corner.
+STARTS = ('published', 'random')
+RANDOM_START_MARGIN = 0.10
+
+
+def random_points(n, rng):
+    low, span = FREE_BOUNDS[:, 0].astype(float), (FREE_BOUNDS[:, 1] - FREE_BOUNDS[:, 0]).astype(float)
+    return low + span * rng.uniform(RANDOM_START_MARGIN, 1 - RANDOM_START_MARGIN, (n, len(FREE_PARAMS)))
+
 
 def all_conductances(free_log10):
     """5 free log10 values -> all 10, with the frozen ones at their published values."""
@@ -49,18 +59,21 @@ def times_published(free_log10):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# 2. Protocol: a 20 s run that should sit in I, switch once, and settle in C.
+# 2. Protocol: a 30 s run that should sit in I, switch once, and settle in C.
 #
-#    0        5 ---- I ---- 8 ~~~~ switch here ~~~~ 13          17 ---- C ---- 20 s
+#    0   3 -- I -- 6 ~~~~~~~~ switch here ~~~~~~~~ 21  23 -- C -- 26      30 s
 #
-#    The quiet stretch from 13 to 17 s is on purpose: slow waves need about 4 s to die down after the switch.
+#    The I state has settled by 3 s. The switch comes at random, about 10 to 20% of the waiting networks per second, so it
+#    gets as much room as we can afford. 21 to 23 s: slow waves have mostly died down 2 s after it (170 mV -> 83 mV). The last
+#    4 s are not scored: the band-pass filter makes things up near the end, and a network may slip back into I.
 # ---------------------------------------------------------------------------------------------------------------------
-DURATION_MS = 20000.0
-I_WINDOW_MS = (5000.0, 8000.0)
-C_WINDOW_MS = (17000.0, 20000.0)
-SWITCH_BAND_MS = (8000.0, 13000.0)
+DURATION_MS = 30000.0
+I_WINDOW_MS = (3000.0, 6000.0)
+C_WINDOW_MS = (23000.0, 26000.0)
+SWITCH_BAND_MS = (6000.0, 21000.0)
 CHUNK_MS = 5.0                       # simulator output bin: spike counts and mean EEG, so the EEG is sampled at 200 Hz
 DEFAULT_SEED = 23
+STEPS = 32                           # GA generations = GD iterations (stage 0 included), 48 simulations each
 
 
 def protocol_times(duration_ms=DURATION_MS):

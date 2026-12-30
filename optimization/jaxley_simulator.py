@@ -145,7 +145,7 @@ def _build_env(seed, small):
 
 def poisson_noise(env, duration_ms, seed):
     """Background input of one noise seed, one bit per time step and synapse: (chunks, bytes, synapses), uint8.
-    20 s take 35 MB this way. As float32 it would be over 1 GB, and we have 96 of these to run."""
+    30 s take 52 MB this way. As float32 it would be over 1 GB, and we have 96 of these to run."""
     n_chunks = int(round(duration_ms / CHUNK_MS))
     n_steps = n_chunks * env['chunk_steps']
     events = np.zeros((n_steps, sum(env['n_driven'])), dtype=np.uint8)
@@ -250,10 +250,9 @@ class BatchSimulator:
         self._segment = jax.jit(jax.vmap(segment))
         self._features = jax.jit(jax.vmap(lambda eeg, spikes: loss_fn(eeg, spikes, spikes[:, 2])[1]))
 
-    def __call__(self, free_log10, noise, noise_index):
+    def record(self, free_log10, noise, noise_index):
         """free_log10 (N, 5), noise (seeds, chunks, bytes, synapses), noise_index (N,): which seed each run gets.
-        Returns a dict of arrays with one entry per run: features, 'loss' and its parts, 'eeg', and 'blowup'.
-        A numerical blow-up counts as a failed run (loss = nan), for the GA and for GD alike."""
+        Returns the raw recordings: spike counts (N, chunks, 4 populations) and EEG (N, chunks)."""
         X = jnp.asarray(np.array([all_conductances(x) for x in free_log10]), DTYPE)
         carry = jax.tree_util.tree_map(lambda a: jnp.broadcast_to(a, (len(X),) + jnp.shape(a)), initial_carry(self.env))
         spikes, eeg = [], []
@@ -262,7 +261,12 @@ class BatchSimulator:
             s, e = jax.device_get(out)
             spikes.append(s)
             eeg.append(e)
-        spikes, eeg = np.concatenate(spikes, axis=1), np.concatenate(eeg, axis=1)
+        return np.concatenate(spikes, axis=1), np.concatenate(eeg, axis=1)
+
+    def __call__(self, free_log10, noise, noise_index):
+        """Arguments as in record(). Returns a dict of arrays with one entry per run: features, 'loss' and its parts, 'eeg', and
+        'blowup'. A numerical blow-up counts as a failed run (loss = nan), for the GA and for GD alike."""
+        spikes, eeg = self.record(free_log10, noise, noise_index)
         f = {k: np.array(v, np.float64) for k, v in jax.device_get(self._features(jnp.asarray(eeg), jnp.asarray(spikes))).items()}
         rms = np.stack([f[f'rms_{wave}_{state}'] for wave in ('slow', 'fast') for state in ('I', 'C')])
         f['blowup'] = ~np.isfinite(f['loss']) | ~(rms < BLOWUP_RMS_MV).all(axis=0)

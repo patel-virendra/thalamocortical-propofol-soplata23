@@ -2,7 +2,7 @@
 The genetic algorithm, shared by NEURON, Brian2 and Jaxley. Each engine only has to answer one question:
 "here are 48 simulations, how bad are they?"
 
-Budget and data match gradient descent: 24 candidates x 2 noise seeds = 48 simulations per generation, 25 generations, and
+Budget and data match gradient descent: 24 candidates x 2 noise seeds = 48 simulations per generation, 32 generations, and
 the same 8 seeds. All candidates of a generation share 2 seeds; the next generation gets the next 2. Whoever survives is
 scored on new seeds every time and is judged by the average of them all, on the full 8 after four generations.
 
@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 
-from optimization_targets import DEFAULT_SEED, FREE_BOUNDS, FREE_DEFAULTS, TARGET_LOSS, verdict
+from optimization_targets import DEFAULT_SEED, FREE_BOUNDS, FREE_DEFAULTS, STARTS, STEPS, TARGET_LOSS, random_points, verdict
 from reporting import LINE, THIN_LINE, RunFolder, conductance_table, count_right, explain, feature_table, summary_columns
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,14 +32,18 @@ MUTATION_SIGMA = {'normal': 0.12, 'stagnating': 0.18, 'stuck': 0.24}
 STAGNATING_AFTER, STUCK_AFTER = 4, 8 # generations without a new best
 RESET_FRACTION = 0.15                # when stuck, this share of the population starts over at random
 SEED_POOL = 8                        # as many as gradient descent uses
+RANK_SE = 1.0                        # candidates are ranked by mean loss + this many standard errors
+FINAL_EXAM = True                    # last generation: no children, the best candidates of the whole run on all seeds instead
 
 
 def mood(stagnation):
     return 'stuck' if stagnation >= STUCK_AFTER else 'stagnating' if stagnation >= STAGNATING_AFTER else 'normal'
 
 
-def first_population(size, rng):
-    """Candidate 0 is the published model, the rest are scattered around it."""
+def first_population(size, rng, start='published'):
+    """published: candidate 0 is the published model, the rest are scattered around it. random: anywhere."""
+    if start == 'random':
+        return random_points(size, rng)
     pop = np.tile(FREE_DEFAULTS.astype(float), (size, 1))
     pop[1:] += rng.normal(0, INIT_SIGMA * SPAN, (size - 1, N_FREE))
     return np.clip(pop, LOW, HIGH)
@@ -118,11 +122,12 @@ def seed_spread(candidates):
 
 
 def add_common_arguments(parser, engine):
-    parser.add_argument('--generations', type=int, default=25, help='default: 25, as many as gradient descent has iterations')
+    parser.add_argument('--generations', type=int, default=STEPS, help=f'default: {STEPS}, as many as gradient descent has iterations')
     parser.add_argument('--pop-size', type=int, default=24, help='default: 24')
     parser.add_argument('--seeds', type=int, default=2, help=f'noise seeds per candidate and generation, taken in turn from a pool of {SEED_POOL} (default: 2)')
     parser.add_argument('--seed', type=int, default=DEFAULT_SEED, help=f'first noise seed of the pool, and seed of the network and of the GA itself (default: {DEFAULT_SEED})')
-    parser.add_argument('--output', help=f'results folder (default: results/ga_{engine}_seed<seed>)')
+    parser.add_argument('--start', choices=STARTS, default='published', help='first population: scattered around the published values, or completely random (default: published)')
+    parser.add_argument('--output', help=f'results folder (default: results/ga_{engine}[_random]_seed<seed>)')
     parser.add_argument('--resume', action='store_true', help='continue the run in the results folder')
     parser.add_argument('--smoke-test', action='store_true', help='short simulations: checks the plumbing, not the neuroscience')
 
@@ -135,27 +140,39 @@ def seed_pool(args):
 def evolve(engine, evaluate, args, duration_ms, **settings):
     """evaluate(points (N, 5) in log10, seeds (N,)) -> dict of arrays, one value per simulation: 'loss' (nan = failed) and all
     features, plus an optional list 'failures': what went wrong, for run.log."""
-    pool, K = seed_pool(args), args.seeds
-    run = RunFolder(args.output or os.path.join(HERE, 'results', f'ga_{engine}_seed{args.seed}'), f'ga_{engine}', dict(
-        engine=engine, seed=args.seed, seeds=len(pool), seeds_per_candidate=K, pop_size=args.pop_size, duration_ms=duration_ms, elite=ELITE,
+    pool, K, random = seed_pool(args), args.seeds, '_random' if args.start == 'random' else ''
+    run = RunFolder(args.output or os.path.join(HERE, 'results', f'ga_{engine}{random}_seed{args.seed}'), f'ga_{engine}', dict(
+        engine=engine, start=args.start, seed=args.seed, seeds=len(pool), seeds_per_candidate=K, pop_size=args.pop_size, duration_ms=duration_ms, elite=ELITE,
         polish=(POLISH, POLISH_SIGMA, POLISH_P), tournament=TOURNAMENT, crossover=(BLX_ALPHA, CROSSOVER_P), mutation=(MUTATION_P, MUTATION_SIGMA),
-        init_sigma=INIT_SIGMA, **settings), args.resume)
+        init_sigma=INIT_SIGMA, rank_se=RANK_SE, final_exam=FINAL_EXAM, **settings), args.resume)
     rng = np.random.RandomState(args.seed)
-    pop, known, champion, stagnation, simulations = first_population(args.pop_size, rng), [], None, 0, 0
+    pop, known, champion, stagnation, simulations = first_population(args.pop_size, rng, args.start), [], None, 0, 0
+    everyone, spread = [], 0.0                       # only filled when there is a final exam
     run.say(f'Genetic algorithm, {engine}: {args.generations} generations of {args.pop_size} candidates x {K} seeds, {duration_ms / 1000:g} s each, '
-            f'noise seeds {pool[0]} to {pool[-1]}')
+            f'noise seeds {pool[0]} to {pool[-1]}, {args.start} start')
     if run.checkpoint:
         c = run.checkpoint
         pop, known, stagnation, simulations = c['population'], c['elite'], c['stagnation'], c['simulations']
         champion = known[0]
         rng.set_state(c['rng'])
+        everyone, spread = c['everyone'], c['spread']
+        if c['examined'] and args.generations > len(run.steps):
+            raise SystemExit('This run has had its final exam. To give the GA more generations, start a new run.')
         run.say(f'Resuming after generation {len(run.steps)}.')
+
+    def score(candidate):
+        return candidate.loss + RANK_SE * candidate.loss_se(spread)
 
     status = 'All generations done'
     for gen in range(len(run.steps) + 1, args.generations + 1):
         t0 = time.time()
         turn = (gen - 1) % (len(pool) // K)
         seeds = pool[turn * K:(turn + 1) * K]
+        exam = FINAL_EXAM and gen == args.generations and gen > 1
+        if exam:                                     # same number of simulations: 6 finalists x 8 seeds instead of 24 x 2
+            everyone.sort(key=score)
+            known, seeds, K = everyone[:max(1, len(pop) * K // len(pool))], pool, len(pool)
+            pop = np.array([c.params for c in known])
         f = evaluate(np.repeat(pop, K, axis=0), np.tile(seeds, len(pop)))
         for message in f.pop('failures', []):
             run.say(message)
@@ -177,9 +194,11 @@ def evolve(engine, evaluate, args, duration_ms, **settings):
         if not ok.any():
             raise RuntimeError('No candidate survived half of its seeds.')
 
-        # Rank by mean + one standard error: a good score on 8 seeds beats a slightly better one on 2
+        # Rank by mean + standard error: a good score on 8 seeds beats a slightly better one on 2
         spread = seed_spread(people)
-        ranking = sorted(np.flatnonzero(ok), key=lambda i: people[i].loss + people[i].loss_se(spread))
+        ranking = sorted(np.flatnonzero(ok), key=lambda i: score(people[i]))
+        if FINAL_EXAM:
+            everyone += [p for p in people if p.step == gen and np.isfinite(p.loss)]
         previous, elite = champion, []
         for i in ranking:
             if len(elite) < n_elite(len(pop)) and not any(np.array_equal(people[i].params, e.params) for e in elite):
@@ -189,7 +208,7 @@ def evolve(engine, evaluate, args, duration_ms, **settings):
             stagnation, note = 0, 'new best'
         else:
             stagnation, note = stagnation + 1, f'same best for {stagnation + 1}'
-        children = next_population(pop, losses, np.array([e.params for e in elite]), stagnation, rng)
+        children = pop if exam else next_population(pop, losses, np.array([e.params for e in elite]), stagnation, rng)
 
         best = dict(params=champion.params, loss=champion.loss, se=champion.loss_se(spread), step=champion.step, n_seeds=len(champion.runs))
         per_seed = champion.features()
@@ -197,6 +216,7 @@ def evolve(engine, evaluate, args, duration_ms, **settings):
         n, right = best['n_seeds'], count_right(per_seed)
         seconds, mean_loss = time.time() - t0, float(losses[ok].mean())
         run.say(f"\n{LINE}\n[{gen}/{args.generations}]  best {best['loss']:.1f} +- {best['se']:.1f} ({n} seeds, from step {best['step']})   population mean {mean_loss:.1f}   {seconds / 60:.1f} min")
+        note = 'final exam: ' + note if exam else note
         run.say(f"  {note}; noise seeds {seeds[0]} to {seeds[-1]}; the table shows the best candidate, averaged over all its seeds\n{THIN_LINE}\n{feature_table(best['features'], n)}")
         run.say(f"  seeds right: I {right['I']}, C {right['C']}, both {right['both']}, everything {right['everything']}, of the {n} of the best candidate"
                 + (f'   {mood(stagnation)}: mutating harder' if mood(stagnation) != 'normal' else ''))
@@ -210,7 +230,8 @@ def evolve(engine, evaluate, args, duration_ms, **settings):
             seeds=per_seed, right=verdict(per_seed), eeg=None if eeg is None else np.asarray(eeg)[at * K:(at + 1) * K],
             summary=summary_columns(gen, best['loss'], best['loss'], best['params'], best['features'], right, n, simulations, seconds,
                                     loss_se=best['se'], mean_loss=mean_loss, stagnation=stagnation),
-        ), dict(population=children, elite=elite, best=best, stagnation=stagnation, simulations=simulations, rng=rng.get_state()))
+        ), dict(population=children, elite=elite, best=best, stagnation=stagnation, simulations=simulations, rng=rng.get_state(),
+                everyone=everyone, spread=spread, examined=exam))
         pop, known = children, elite
 
         if best['loss'] <= TARGET_LOSS and n == len(pool):

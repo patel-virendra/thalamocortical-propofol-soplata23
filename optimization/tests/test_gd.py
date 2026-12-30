@@ -41,8 +41,9 @@ def test_timing_slopes_see_through_a_delayed_switch():
     d, per_log10, switch_slope = X - THETA, [], []
     for draw in range(100):                                      # one draw of 48 runs says little about the slope of the switch time
         rng = np.random.default_rng(draw)
-        switch = 12.5 + 10 * d[:, 3] + rng.normal(0, 2, len(X))
-        late = np.maximum(switch - 13, 0)
+        last = fg.SWITCH_BAND_MS[1] / 1000
+        switch = last - 0.5 + 10 * d[:, 3] + rng.normal(0, 2, len(X))
+        late = np.maximum(switch - last, 0)
         terms = np.stack([np.full(len(X), 10.0) + rng.normal(0, .1, len(X)), 5 + rng.normal(0, .1, len(X)), 8 - 6 * d[:, 3] + 3 * late, late], axis=1)
         slope, se, timing = fg.timing_slopes(terms, switch, X, THETA)
         assert slope[2, 3] == pytest.approx(-6, abs=1e-6)
@@ -54,15 +55,17 @@ def test_timing_slopes_see_through_a_delayed_switch():
 
 
 def test_switch_slope_counts_the_stragglers():
-    """Every run is off by 5 s, half of them early and half late: the mean switch time is perfect. PY->IN narrows the spread, so
-    raising it must look good even though the mean does not move."""
+    """Every run is outside the band by 2.5 s, half of them early and half late: the mean switch time is perfect.
+    PY->IN narrows the spread, so raising it must look good even though the mean does not move."""
     X, _, moved, side = fg.design(THETA, 8)
     d = X - THETA
     sign = np.where(np.arange(len(X)) % 2, 1.0, -1.0)
-    switch = 10.5 + sign * (5 - 8 * d[:, 0])
-    cost = np.maximum(np.maximum(8 - switch, switch - 13), 0)
+    first, last = np.array(fg.SWITCH_BAND_MS) / 1000
+    middle, half = (first + last) / 2, (last - first) / 2
+    switch = middle + sign * (half + 2.5 - 8 * d[:, 0])
+    cost = np.maximum(np.maximum(first - switch, switch - last), 0)
     slope, se, timing = fg.timing_slopes(np.stack([0 * cost, 0 * cost, 0 * cost, cost], axis=1), switch, X, THETA)
-    assert timing['mean'] == pytest.approx(10.5, abs=0.3) and abs(timing['per_log10'][0]) < 1
+    assert timing['mean'] == pytest.approx(middle, abs=0.3) and abs(timing['per_log10'][0]) < 1
     assert slope[3, 0] == pytest.approx(-8, abs=0.5) and se[3, 0] < 1
 
 
@@ -142,3 +145,29 @@ def test_resumes_in_the_middle_of_a_second_look(tmp_path):
     descend(tmp_path / 'b', toy, 6)
     parts = descend(tmp_path / 'b', toy, 12, resume=True)
     assert np.array_equal([s['params'] for s in whole], [s['params'] for s in parts])
+
+
+def test_stage_zero_starts_from_the_best_rates_and_switch_and_is_paid_for(tmp_path):
+    """Its winner has the lowest rate + switch loss, not the lowest rate loss or whole loss. The descent then starts there, and its bill includes stage 0."""
+    seen = {}
+
+    def simulator(points, noise, index):
+        seen.update(points=points, index=index)
+        rate = np.arange(len(points), 0, -1.0)
+        rate[-1] = np.nan                                        # the best one, had it not blown up
+        switch = np.zeros(len(points))
+        switch[-2] = 7.0                                         # good rates, but it never leaves I
+        return dict(loss_rate=rate, loss_switch=switch, switch_s=10 + switch, loss=1000 - rate, eeg=np.zeros((len(points), 2)))
+    run = RunFolder(str(tmp_path / 'a'), 'gd_toy', dict(seed=64))
+    start = gd.stage_zero(run, simulator, np.zeros((8, 1)), 64)
+    assert np.array_equal(start, seen['points'][-3]) and len(seen['points']) == gd.STAGE0_RUNS
+    assert np.bincount(seen['index']).tolist() == [12] * 8
+    assert np.load(tmp_path / 'a' / 'stage0.npz')['best'] == gd.STAGE0_RUNS - 3
+    gd.descend(run, ToyGradient(), 2, 0.1, 0.5, 2.0, start, gd.STAGE0_RUNS)
+    steps = load_run(tmp_path / 'a')['steps']
+    assert np.allclose(steps[0]['params'], start, atol=1e-5) and steps[0]['summary']['simulations'] == gd.STAGE0_RUNS + 16
+
+
+def test_both_starts_cost_the_same():
+    per_step = gd.DEFAULTS['forward']['seeds'] + 2 * fg.SEEDS_PER_SIDE * fg.N_FREE
+    assert gd.STAGE0_RUNS % per_step == 0 and gd.STAGE0_RUNS + (gd.STEPS - gd.STAGE0_RUNS // per_step) * per_step == gd.STEPS * per_step == 32 * 48
