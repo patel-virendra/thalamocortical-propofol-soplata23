@@ -629,14 +629,15 @@ These pick the most recent `sim_data_propofol_*.pkl` of each engine and write to
 
 ## Parameter Optimization (GA & Gradient Descent)
 
-`optimization/` fits 5 free synaptic conductances (`gAMPA_PY_IN`, `gGABAA_IN_PY`, `gAMPA_TC_IN`, `gAMPA_TC_PY`, `gAMPA_PY_PY`, in log10 S/cm²) to firing rates, slow and fast EEG waves, and the time of the I→C switch. Each simulation lasts 20 s: the I state is measured at 5-8 s, the C state at 17-20 s, and the switch should fall between 8 and 13 s. GA and GD minimise the same loss, defined in `optimization_targets.py`.
+`optimization/` fits 5 free synaptic conductances (`gAMPA_PY_IN`, `gGABAA_IN_PY`, `gAMPA_TC_IN`, `gAMPA_TC_PY`, `gAMPA_PY_PY`, in log10 S/cm²) to firing rates, slow and fast EEG waves, and the time of the I→C switch. Each simulation lasts 30 s: the I state is measured at 3-6 s, the C state at 23-26 s, and the switch should fall between 6 and 21 s. The last 4 s are not scored: the band-pass filter distorts the end of a recording, and the network may slip back into the I state. GA and GD minimise the same loss, defined in `optimization_targets.py`.
 
 ```bash
 conda activate anesthesia
 cd "$PROJECT_ROOT/optimization"
 
-# Gradient descent with forward gradients (about 10 min per iteration on an RTX 4050, 6 GB)
+# Gradient descent with forward gradients (about 15 min per iteration on an RTX 4050, 6 GB)
 python optimize_jaxley_gd.py --gpu
+python optimize_jaxley_gd.py --gpu --start random            # stage 0 first: the best of 96 random points, judged by firing rates and switch time
 
 # Gradient descent with truncated backpropagation, for comparison
 python optimize_jaxley_gd.py --gpu --method backprop
@@ -646,11 +647,18 @@ python optimize_jaxley_gd.py --gpu --method backprop --balance-grads
 python optimize_jaxley_ga.py --gpu
 python optimize_neuron_ga.py --coreneuron                    # needs compiled mechanisms
 python optimize_brian2_ga.py
+
+# How the GA settings are tested: real simulations over the whole search space, then many GA runs on fast stand-ins built from them
+python tune_ga.py simulate --gpu                             # about 7 h
+python tune_ga.py simulate --gpu --test                      # about 1 h, for checking only
+python tune_ga.py check
+python tune_ga.py ablation
+python tune_ga.py search
 ```
 
-For long runs, put `nohup` in front and `> /dev/null 2>&1 &` behind: every run writes its own log. Both methods get the same budget by default: 25 steps of 48 simulations on the same 8 noise seeds (23 to 30) and the same network. A GA generation is 24 candidates with 2 seeds each; the next generation takes the next 2 seeds, and surviving candidates are ranked by their average over all seeds so far. `--resume` continues an interrupted run exactly where it stopped, and `--help` lists the few other options.
+For long runs, put `nohup` in front and `> /dev/null 2>&1 &` behind: every run writes its own log. Both methods can start from the published conductances (default) or from random ones (`--start random`, all engines). Both get the same budget by default: 32 steps of 48 simulations on the same 8 noise seeds (23 to 30) and the same network. A GA generation is 24 candidates with 2 seeds each; the next generation takes the next 2 seeds, and surviving candidates are ranked by their average over all seeds so far. `--resume` continues an interrupted run exactly where it stopped, and `--help` lists the few other options.
 
-Each run gets a folder, `optimization/results/<method>_seed<seed>/` (or `--output DIR`):
+Each run gets a folder, `optimization/results/<method>[_random]_seed<seed>/` (or `--output DIR`):
 
 | File | Content |
 |---|---|
