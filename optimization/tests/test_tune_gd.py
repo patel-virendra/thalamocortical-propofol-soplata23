@@ -25,14 +25,14 @@ def test_every_design_costs_the_same(simulations, restore, monkeypatch, start, s
     runs = []
     monkeypatch.setattr(tune_gd, 'Silent', lambda: runs.append(Silent()) or runs[-1])
     result = tune_gd.one_job(({**tune_gd.CURRENT, 'seeds': seeds}, 'smooth', start, 3))
-    assert np.isfinite(result).all() and runs[0].checkpoint['simulations'] == tune_gd.BUDGET == 32 * 48
+    assert np.isfinite(result).all() and runs[0].checkpoint['simulations'] == tune_gd.BUDGET == 24 * 48
 
 
 def test_settings_reach_the_optimizer(simulations, restore):  # noqa: F811
     tune.start_worker(*tune.usable(*simulations))
     normal = tune_gd.one_job((tune_gd.CURRENT, 'smooth', 'published', 3))
     assert normal == tune_gd.one_job((tune_gd.CURRENT, 'smooth', 'published', 3))
-    for k, other in (('lr', 0.1), ('b1', 0.9), ('ADAM_B2', 0.999), ('WARMUP', ()), ('STEP_LOG10', 0.15)):
+    for k, other in (('lr', 0.3), ('b1', 0.9), ('ADAM_B2', 0.999), ('WARMUP', ()), ('STEP_LOG10', 0.30)):
         assert tune_gd.one_job(({**tune_gd.CURRENT, k: other}, 'smooth', 'published', 3)) != normal, k
     assert all(v in tune_gd.CHOICES[k] for k, v in tune_gd.CURRENT.items())
 

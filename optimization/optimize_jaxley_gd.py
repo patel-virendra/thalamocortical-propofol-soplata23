@@ -4,15 +4,15 @@ Gradient descent on the thalamocortical propofol model (Jaxley).
     python optimize_jaxley_gd.py --gpu                                      # forward gradients: the one that works
     python optimize_jaxley_gd.py --gpu --method backprop                    # truncated backprop: the one that should have
     python optimize_jaxley_gd.py --gpu --method backprop --balance-grads    # same, with rates and EEG given equal votes
-
     python optimize_jaxley_gd.py --gpu --start random                       # from anywhere, after a random search (stage 0)
 
-Both methods start from the published conductances, minimise the same loss and take the same Adam steps. Only the gradient
+Both methods start from the same point, minimise the same loss and take the same Adam steps. Only the gradient
 differs. Results land in results/gd_<method>[_random]_seed<seed>/ (see reporting.py).
 
 A gradient only helps if there is a slope to follow. With --start random, stage 0 therefore simulates 96 random points once
 and starts from the one with the best firing rates and switch time; the EEG does not count yet. Rates alone would pick networks
-that never leave I: a quiet I state gets half of the rates right. Stage 0 is paid for with two iterations, so both starts, and the GA, cost 1536 simulations.
+that never leave I: a quiet I state gets half of the rates right. Stage 0 is paid for with two iterations, so both starts, and
+the GA, cost 1152 simulations.
 """
 import argparse
 import os
@@ -31,7 +31,7 @@ SMOKE_TEST_MS = 4000.0
 
 # Per method: learning rate, noise seeds, Adam momentum, and how many standard errors of "worse" trigger a step back.
 DEFAULTS = {
-    'forward':  dict(lr=0.3,  seeds=8, b1=0.5, rollback_se=2.0),       # b1 = 0.9 coasted straight past the minimum
+    'forward':  dict(lr=0.1,  seeds=8, b1=0.5, rollback_se=2.0),       # b1 = 0.9 coasted straight past the minimum
     'backprop': dict(lr=0.03, seeds=8, b1=0.9, rollback_se=None),      # its loss noise would trigger a step back every time
 }
 ADAM_B2 = 0.9                        # short memory: with 0.999 a single gradient spike freezes a conductance for the whole run
@@ -167,7 +167,8 @@ def main():
     p.add_argument('--balance-grads', action='store_true', help='backprop only: rate terms and EEG terms get separate, equally weighted gradients')
     p.add_argument('--iterations', type=int, help=f'default: {STEPS}, or {STEPS - 2} after stage 0 (forward gradients take about 15 min each on an RTX 4050)')
     p.add_argument('--start', choices=STARTS, default='published', help='published values, or the best of 96 random points (default: published)')
-    p.add_argument('--lr', type=float, help='Adam learning rate (default: 0.3 forward, 0.03 backprop)')
+    p.add_argument('--lr', type=float, help='Adam learning rate (default: 0.1 forward, 0.03 backprop)')
+    p.add_argument('--probe', type=float, help=f'forward only: how far each conductance is moved to measure a slope, in log10 (default: {STEP_LOG10})')
     p.add_argument('--seeds', type=int, help='noise seeds at the current point (default: 8)')
     p.add_argument('--seed', type=int, default=DEFAULT_SEED, help=f'first noise seed; the others follow it (default: {DEFAULT_SEED})')
     p.add_argument('--output', help='results folder (default: results/gd_<method>[_random]_seed<seed>)')
@@ -177,7 +178,10 @@ def main():
     args = p.parse_args()
     if args.balance_grads and args.method != 'backprop':
         p.error('--balance-grads belongs to --method backprop (forward gradients weigh every loss term by its certainty already)')
+    if args.probe is not None and (args.method != 'forward' or args.probe <= 0):
+        p.error('--probe is a positive number and belongs to --method forward')
     cfg = DEFAULTS[args.method]
+    probe = args.probe or STEP_LOG10
     lr, n_seeds = args.lr or cfg['lr'], args.seeds or cfg['seeds']
     if args.method == 'forward' and n_seeds < SEEDS_PER_SIDE:
         p.error(f'forward gradients need at least {SEEDS_PER_SIDE} seeds')
@@ -185,7 +189,7 @@ def main():
     jx.use_device(args.gpu)
     duration = SMOKE_TEST_MS if args.smoke_test else DURATION_MS
     name = args.method + ('_balanced' if args.balance_grads else '')
-    gradient_settings = (dict(step_log10=STEP_LOG10, seeds_per_side=SEEDS_PER_SIDE) if args.method == 'forward' else
+    gradient_settings = (dict(step_log10=probe, seeds_per_side=SEEDS_PER_SIDE) if args.method == 'forward' else
                          dict(horizon_ms=HORIZON_CHUNKS * CHUNK_MS, seed_clip=SEED_CLIP, balance_grads=args.balance_grads))
     run = RunFolder(args.output or os.path.join(HERE, 'results', f'gd_{name}{"_random" if args.start == "random" else ""}_seed{args.seed}'), f'gd_{name}', dict(
         engine='jaxley', start=args.start, seed=args.seed, seeds=n_seeds, lr=lr, adam_b1=cfg['b1'], adam_b2=ADAM_B2, rollback_se=cfg['rollback_se'],
@@ -195,7 +199,7 @@ def main():
     noise = jx.noise_batch(env, duration, range(args.seed, args.seed + n_seeds))
     simulator = jx.BatchSimulator(env, duration)
     if args.method == 'forward':
-        gradient = ForwardGradient(simulator, noise)
+        gradient = ForwardGradient(simulator, noise, probe)
     else:
         gradient = BackpropGradient(env, noise, duration, balance=args.balance_grads)
     start, spent = FREE_DEFAULTS, STAGE0_RUNS if args.start == 'random' else 0

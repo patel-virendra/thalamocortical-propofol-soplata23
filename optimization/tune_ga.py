@@ -15,7 +15,7 @@ and beyond the data. "Neighbours" only ever returns a real simulation from nearb
 it is coarse. Every setting is also tried from both starts: around the published values, and completely random. A setting is worth
 adopting if it helps in all four cases, and then it still has to prove itself on the real network.
 
-Every GA run has the full budget (1536 simulations, 8 noise seeds). It is judged by the true loss of its winner: the mean of 1500
+Every GA run has the full budget (1152 simulations, 8 noise seeds). It is judged by the true loss of its winner: the mean of 1500
 new draws, not the loss the GA reports. The recordings are kept, so a new loss or new windows do not need new simulations.
 """
 import argparse

@@ -11,7 +11,7 @@ import jax
 from jaxley_simulator import to_log10
 from optimization_targets import FREE_BOUNDS, FREE_PARAMS, SWITCH_BAND_MS
 
-STEP_LOG10 = 0.30                    # doubled and halved: large enough to be seen above the noise (0.15 was not, see tune_gd.py)
+STEP_LOG10 = 0.15                    # a factor of 1.41 up and down. At 0.30 both probes of IN->PY land outside the good region
 SEEDS_PER_SIDE = 4
 TERMS = ('rate', 'slow', 'fast', 'switch')
 N_FREE = len(FREE_PARAMS)
@@ -101,14 +101,14 @@ def mean_and_se(loss):
 class ForwardGradient:
     """estimate = ForwardGradient(simulator, noise)(w). `noise` holds the seeds used at the current point."""
 
-    def __init__(self, simulator, noise):
-        self.simulator, self.noise = simulator, noise
+    def __init__(self, simulator, noise, step_log10=None):
+        self.simulator, self.noise, self.step_log10 = simulator, noise, step_log10 or STEP_LOG10
         self.n_centre = len(noise)
         self.runs_per_step = self.n_centre + 2 * SEEDS_PER_SIDE * N_FREE
 
     def __call__(self, w):
         theta = np.asarray(to_log10(w), dtype=np.float64)
-        X, seed, moved, side = design(theta, self.n_centre, SEEDS_PER_SIDE, STEP_LOG10)
+        X, seed, moved, side = design(theta, self.n_centre, SEEDS_PER_SIDE, self.step_log10)
         runs = self.simulator(X, self.noise, seed)
         terms = np.stack([runs[f'loss_{term}'] for term in TERMS], axis=1)
         slope_terms, se_terms, timing = timing_slopes(terms, runs['switch_s'], X, theta)

@@ -170,4 +170,4 @@ def test_stage_zero_starts_from_the_best_rates_and_switch_and_is_paid_for(tmp_pa
 
 def test_both_starts_cost_the_same():
     per_step = gd.DEFAULTS['forward']['seeds'] + 2 * fg.SEEDS_PER_SIDE * fg.N_FREE
-    assert gd.STAGE0_RUNS % per_step == 0 and gd.STAGE0_RUNS + (gd.STEPS - gd.STAGE0_RUNS // per_step) * per_step == gd.STEPS * per_step == 32 * 48
+    assert gd.STAGE0_RUNS % per_step == 0 and gd.STAGE0_RUNS + (gd.STEPS - gd.STAGE0_RUNS // per_step) * per_step == gd.STEPS * per_step == 24 * 48

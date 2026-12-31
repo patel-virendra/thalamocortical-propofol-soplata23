@@ -2,7 +2,7 @@
 The genetic algorithm, shared by NEURON, Brian2 and Jaxley. Each engine only has to answer one question:
 "here are 48 simulations, how bad are they?"
 
-Budget and data match gradient descent: 24 candidates x 2 noise seeds = 48 simulations per generation, 32 generations, and
+Budget and data match gradient descent: 24 candidates x 2 noise seeds = 48 simulations per generation, 24 generations, and
 the same 8 seeds. All candidates of a generation share 2 seeds; the next generation gets the next 2. Whoever survives is
 scored on new seeds every time and is judged by the average of them all, on the full 8 after four generations.
 

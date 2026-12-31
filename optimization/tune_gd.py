@@ -6,8 +6,12 @@ Where do the settings of gradient descent come from? From the same place as thos
     python tune_gd.py search                # random combinations; the finalists are compared on fresh GD runs
 
 This runs the real optimizer (optimize_jaxley_gd.descend, forward_gradient.ForwardGradient, stage 0) on the two stand-ins, from
-both starts. Only the network is replaced. Every run has the full budget of 1536 simulations, stage 0 included, and is judged by
+both starts. Only the network is replaced. Every run has the full budget of 1152 simulations, stage 0 included, and is judged by
 the true loss of the point it returns: the mean of 1500 new draws.
+
+Do not take the winner at its word. The stand-ins preferred lr 0.3 and STEP_LOG10 0.30; on the real network that run ended at a
+loss of 45, against 22 with 0.1 and 0.15 (48 new noise seeds). Near the good region the stand-ins have almost no simulations
+to learn from. Settings are therefore decided by real runs.
 """
 import argparse
 import io

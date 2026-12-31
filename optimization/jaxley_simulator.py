@@ -18,10 +18,12 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 
+_argv, sys.argv = sys.argv, [a for a in sys.argv if a not in ('-h', '--help')]      # the config would answer --help itself, and exit
 with contextlib.redirect_stdout(io.StringIO()):       # the config greets every importer with a full page of its own defaults
     import config_jaxley as cfg
     from network_jaxley import _cell_area_cm2, _dend_area_cm2, _normalizing_factor, build_network, netcon_nearest_neighbors
     from run_simulation import pregenerate_poisson_spikes, set_initial_conditions
+sys.argv = _argv
 
 from features_jaxley import make_loss_fn
 from optimization_targets import BLOWUP_RMS_MV, CHUNK_MS, FREE_BOUNDS, all_conductances

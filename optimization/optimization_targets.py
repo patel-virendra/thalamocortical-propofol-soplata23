@@ -73,7 +73,7 @@ C_WINDOW_MS = (23000.0, 26000.0)
 SWITCH_BAND_MS = (6000.0, 21000.0)
 CHUNK_MS = 5.0                       # simulator output bin: spike counts and mean EEG, so the EEG is sampled at 200 Hz
 DEFAULT_SEED = 23
-STEPS = 32                           # GA generations = GD iterations (stage 0 included), 48 simulations each
+STEPS = 24                           # GA generations = GD iterations (stage 0 included), 48 simulations each
 
 
 def protocol_times(duration_ms=DURATION_MS):
@@ -112,7 +112,8 @@ EEG_TARGETS = {
     # Fig. 3 shows about 25 mV, but the slow wave covers half the trace: hence the modest weight.
     'fast_I':     dict(feature='rms_fast_I',    band=(20.0, 40.0),   weight=1.5, label='fast wave in I (mV)'),
     # Weight 5, not 0.5: at 35 mV a polite penalty was politely ignored, and TC->PY never climbed. Band: Fig. 3 (~66 mV).
-    'fast_C':     dict(feature='rms_fast_C',    band=(45.0, 90.0),   weight=5.0, label='fast wave in C (mV)'),
+    # It starts at 55 mV because with 45 mV GD stopped at 41 mV, where the penalty was still next to nothing.
+    'fast_C':     dict(feature='rms_fast_C',    band=(55.0, 95.0),   weight=5.0, label='fast wave in C (mV)'),
 }
 # Linear in the seconds outside SWITCH_BAND_MS. The squared version let two late seeds shout down the other fourteen.
 SWITCH_WEIGHT = 1.0
@@ -124,7 +125,7 @@ BLOWUP_RMS_MV = 2000.0               # above this the solver has left the buildi
 # 4. State detection and the pass/fail rule. The rule is only for reporting: no optimizer ever sees it.
 # ---------------------------------------------------------------------------------------------------------------------
 STATE_DETECTION = dict(window_size_ms=1500.0, step_size_ms=200.0, gap_threshold_ms=200.0, dwell_time_ms=600.0)
-VERDICT_LIMITS = dict(tc_I_below=10.0, slow_I_above=200.0, tc_C_above=13.0, slow_C_below=150.0, fast_I=(20.0, 40.0), fast_C=(45.0, 90.0))
+VERDICT_LIMITS = dict(tc_I_below=10.0, slow_I_above=200.0, tc_C_above=13.0, slow_C_below=150.0, fast_I=(20.0, 40.0), fast_C=(55.0, 95.0))
 
 
 def verdict(f):
