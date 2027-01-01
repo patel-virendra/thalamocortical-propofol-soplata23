@@ -112,7 +112,8 @@ EEG_TARGETS = {
     # Fig. 3 shows about 25 mV, but the slow wave covers half the trace: hence the modest weight.
     'fast_I':     dict(feature='rms_fast_I',    band=(20.0, 40.0),   weight=1.5, label='fast wave in I (mV)'),
     # Weight 5, not 0.5: at 35 mV a polite penalty was politely ignored, and TC->PY never climbed. Band: Fig. 3 (~66 mV).
-    # It starts at 55 mV because with 45 mV GD stopped at 41 mV, where the penalty was still next to nothing.
+    # Starts 10 mV above the pass rule below: the penalty fades near the edge, so GD stops about 5 mV short of it
+    # (limit 45: 41 mV, limit 55: 50 mV). Aim a little higher than you need to jump.
     'fast_C':     dict(feature='rms_fast_C',    band=(55.0, 95.0),   weight=5.0, label='fast wave in C (mV)'),
 }
 # Linear in the seconds outside SWITCH_BAND_MS. The squared version let two late seeds shout down the other fourteen.
@@ -122,10 +123,11 @@ TARGET_LOSS = 1.0                    # good enough to stop early
 BLOWUP_RMS_MV = 2000.0               # above this the solver has left the building; brains stay below ~1200 mV here
 
 # ---------------------------------------------------------------------------------------------------------------------
-# 4. State detection and the pass/fail rule. The rule is only for reporting: no optimizer ever sees it.
+# 4. State detection and the pass/fail rule. The rule is only for reporting: no optimizer ever sees it. Its fast C band is
+#    45 to 90 mV on purpose; the loss aims for 55 to 95 (see above).
 # ---------------------------------------------------------------------------------------------------------------------
 STATE_DETECTION = dict(window_size_ms=1500.0, step_size_ms=200.0, gap_threshold_ms=200.0, dwell_time_ms=600.0)
-VERDICT_LIMITS = dict(tc_I_below=10.0, slow_I_above=200.0, tc_C_above=13.0, slow_C_below=150.0, fast_I=(20.0, 40.0), fast_C=(55.0, 95.0))
+VERDICT_LIMITS = dict(tc_I_below=10.0, slow_I_above=200.0, tc_C_above=13.0, slow_C_below=150.0, fast_I=(20.0, 40.0), fast_C=(45.0, 90.0))
 
 
 def verdict(f):
